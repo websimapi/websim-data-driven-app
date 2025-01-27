@@ -423,39 +423,37 @@ function renderModels(container) {
     const modelName = modelCard.dataset.model;
     
     if (e.target.classList.contains('edit-btn')) {
-      const model = await room.collection('models').filter({ name: modelName }).getList();
-      if (model.length) {
-        document.body.appendChild(createModal('Edit Model', createModelEditor(model[0])));
+      const models = await room.collection('models').filter({ name: modelName }).getList();
+      if (models.length) {
+        document.body.appendChild(createModal('Edit Model', createModelEditor(models[0])));
       }
     } else if (e.target.classList.contains('delete-btn')) {
-      if (confirm(`Are you sure you want to delete the model "${modelName}"?`)) {
+      if (confirm(`Are you sure you want to delete the model "${modelName}" and all its records?`)) {
         try {
-          // Find the model document first
+          // Find the model document
           const models = await room.collection('models').filter({ name: modelName }).getList();
           if (models.length) {
-            // Delete the model document
-            await room.collection('models').delete(models[0].id);
+            const modelDoc = models[0];
             
-            // Remove from dynamic models
+            // Delete the model document
+            await room.collection('models').delete(modelDoc.id);
+            
+            // Remove from dynamic models and stats
             delete dynamicModels[modelName];
             delete modelStats[modelName];
             
             // Reinitialize schema system
             await initializeSchemaSystem();
             
-            // Show success message
             showToast('Model deleted successfully', 'success');
             
             // Re-render the models view
-            const content = document.querySelector('.main-content');
-            if (content) {
-              renderModels(content);
-            }
+            renderModels(container);
           } else {
             showToast('Model not found', 'error');
           }
         } catch (err) {
-          showToast(`Error: ${err.message}`, 'error');
+          showToast(`Error deleting model: ${err.message}`, 'error');
         }
       }
     }
@@ -665,10 +663,19 @@ async function editRecord(modelName, recordId) {
 async function deleteRecord(modelName, recordId) {
   if (confirm(`Are you sure you want to delete this record?`)) {
     try {
+      // First verify the record exists
+      const record = await room.collection(modelName).get(recordId);
+      if (!record) {
+        showToast('Record not found', 'error');
+        return;
+      }
+      
+      // Attempt to delete the record
       await room.collection(modelName).delete(recordId);
       showToast('Record deleted successfully', 'success');
     } catch (err) {
-      showToast(`Error: ${err.message}`, 'error');
+      showToast(`Error deleting record: ${err.message}`, 'error');
+      console.error('Delete error:', err);
     }
   }
 }
