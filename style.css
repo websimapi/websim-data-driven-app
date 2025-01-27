@@ -202,16 +202,57 @@ button[type="submit"]:hover {
 }
 
 .model-card .actions {
-  position: absolute;
-  top: 10px;
-  right: 10px;
   display: flex;
   gap: 5px;
+  margin-top: 15px;
 }
 
 .model-card .actions button {
   padding: 4px 8px;
   font-size: 0.8em;
+}
+
+.publish-btn {
+  background: #28a745;
+  color: white;
+  border: none;
+  padding: 8px 16px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.2s;
+  margin-left: 10px;
+}
+
+.publish-btn:hover {
+  background: #218838;
+}
+
+.model-card.published {
+  border-left: 4px solid #28a745;
+}
+
+.model-card.draft {
+  border-left: 4px solid #ffc107;
+}
+
+.model-status {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  font-size: 0.8em;
+  font-weight: 500;
+}
+
+.model-card.published .model-status {
+  background: #d4edda;
+  color: #155724;
+}
+
+.model-card.draft .model-status {
+  background: #fff3cd;
+  color: #856404;
 }
 
 .field-editor, .relationship-editor {

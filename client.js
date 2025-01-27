@@ -14,17 +14,18 @@ function createLoadingIndicator() {
   return loading;
 }
 
-// Fetch schema from server mode
-room.onmessage = (event) => {
-  const { type, data } = event.data;
-  if (type === 'schema') {
-    schema = data;
+// Fetch schema from server mode by subscribing to the models collection directly
+async function initializeSchema() {
+  // Only get published models from the database
+  room.collection('models').filter({ published: true }).subscribe(models => {
+    schema = {};
+    // Convert models array to schema object
+    models.forEach(model => {
+      schema[model.name] = model;
+    });
     renderApp();
-  }
-};
-
-// Request schema from server
-room.send({ type: 'getSchema' });
+  });
+}
 
 function renderCollection(collectionName, schema) {
   const container = document.createElement('div');
@@ -57,7 +58,7 @@ function renderCollection(collectionName, schema) {
       Object.keys(schema[collectionName].fields).forEach(field => {
         const value = record[field];
         if (value !== undefined) {
-          recordDiv.innerHTML += `<div><strong>${field}:</strong> ${value}</div>`;
+          recordDiv.innerHTML += `<div><strong>${field}:</strong> ${JSON.stringify(value)}</div>`;
         }
       });
       
@@ -84,5 +85,5 @@ function renderApp() {
   });
 }
 
-// Initial render with loading state
-renderApp();
+// Initialize schema subscription and render
+initializeSchema();

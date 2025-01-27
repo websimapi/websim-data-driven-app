@@ -148,15 +148,27 @@ function broadcastSchema() {
 
 // Modified model creation/update functions
 async function saveModel(modelData, existingModel = null) {
-  const isPublished = modelData.published || false;
-  
   try {
-    if (isPublished) {
+    if (modelData.published) {
       // Save to database if published
       if (existingModel?.id) {
         await room.collection('models').update(existingModel.id, modelData);
       } else {
-        await room.collection('models').create(modelData);
+        // When publishing a draft, also transfer any draft data to the collection
+        const storageKey = `model_data_${modelData.name}`;
+        const draftData = JSON.parse(localStorage.getItem(storageKey) || '[]');
+        
+        // First create the model
+        const createdModel = await room.collection('models').create(modelData);
+        
+        // Then create all the draft records in the actual collection
+        for (const record of draftData) {
+          const { id, created_at, ...data } = record; // Remove draft-specific fields
+          await room.collection(modelData.name).create(data);
+        }
+        
+        // Clear the draft data
+        localStorage.removeItem(storageKey);
       }
     } else {
       // Save to draft models
@@ -426,6 +438,7 @@ function renderModels(container) {
           ${!model.published ? `
             <div class="actions">
               <button class="manage-data-btn">Manage Data</button>
+              <button class="publish-btn">Publish</button>
             </div>
           ` : ''}
         </div>
@@ -444,6 +457,16 @@ function renderModels(container) {
 
     if (e.target.classList.contains('manage-data-btn') && !model.published) {
       document.body.appendChild(createModal('Manage Model Data', createDataManager(modelName)));
+    } else if (e.target.classList.contains('publish-btn') && !model.published) {
+      // Show confirmation dialog before publishing
+      if (confirm(`Are you sure you want to publish the "${modelName}" model? This will make it available to all clients and transfer any draft data to the live database.`)) {
+        const publishedModel = {
+          ...model,
+          published: true
+        };
+        await saveModel(publishedModel);
+        showToast(`Model "${modelName}" published successfully!`, 'success');
+      }
     }
   });
 
