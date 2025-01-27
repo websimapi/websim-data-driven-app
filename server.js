@@ -386,9 +386,7 @@ function renderModels(container) {
   container.innerHTML = `
     <div class="action-bar">
       <h1>Data Models</h1>
-      <button onclick="document.body.appendChild(createModal('Create Model', createModelEditor()))">
-        + New Model
-      </button>
+      <button id="newModelBtn">+ New Model</button>
     </div>
     <div class="model-list">
       ${Object.entries(dynamicModels).map(([name, model]) => `
@@ -400,13 +398,36 @@ function renderModels(container) {
             <small>${modelStats[name]?.recordCount || 0} records</small>
           </div>
           <div class="actions">
-            <button onclick="editModel('${name}')">Edit</button>
-            <button onclick="deleteModel('${name}')" class="danger">Delete</button>
+            <button data-action="edit" data-model="${name}">Edit</button>
+            <button data-action="delete" data-model="${name}" class="danger">Delete</button>
           </div>
         </div>
       `).join('')}
     </div>
   `;
+
+  // Add event listeners after rendering
+  container.querySelector('#newModelBtn').addEventListener('click', () => {
+    document.body.appendChild(createModal('Create Model', createModelEditor()));
+  });
+
+  // Use event delegation for model actions
+  container.querySelector('.model-list').addEventListener('click', async (e) => {
+    const button = e.target.closest('button[data-action]');
+    if (!button) return;
+
+    const action = button.dataset.action;
+    const modelName = button.dataset.model;
+
+    if (action === 'edit') {
+      const model = await room.collection('models').filter({ name: modelName }).getList();
+      if (model.length) {
+        document.body.appendChild(createModal('Edit Model', createModelEditor(model[0])));
+      }
+    } else if (action === 'delete') {
+      await deleteModel(modelName);
+    }
+  });
 }
 
 async function editModel(modelName) {
@@ -436,11 +457,19 @@ function renderRecords(container) {
     <h1>Records</h1>
     <div class="tabs">
       ${Object.keys(dynamicModels).map(name => `
-        <button class="tab" onclick="showModelRecords('${name}')">${name}</button>
+        <button class="tab" data-model="${name}">${name}</button>
       `).join('')}
     </div>
     <div id="records-container"></div>
   `;
+
+  // Use event delegation for tabs
+  container.querySelector('.tabs').addEventListener('click', (e) => {
+    const tab = e.target.closest('button[data-model]');
+    if (tab) {
+      showModelRecords(tab.dataset.model);
+    }
+  });
 }
 
 function showModelRecords(modelName) {
@@ -450,28 +479,53 @@ function showModelRecords(modelName) {
   const model = dynamicModels[modelName];
   if (!model) return;
   
+  const recordsContainer = document.createElement('div');
+  recordsContainer.innerHTML = `
+    <div class="action-bar">
+      <input type="text" class="search-box" placeholder="Search records...">
+      <button id="newRecordBtn">+ New Record</button>
+    </div>
+    <div class="records-list"></div>
+  `;
+
+  // Add event listener for new record button
+  recordsContainer.querySelector('#newRecordBtn').addEventListener('click', () => {
+    createRecord(modelName);
+  });
+
+  container.appendChild(recordsContainer);
+
+  // Subscribe to record updates
   room.collection(modelName).subscribe(records => {
-    container.innerHTML = `
-      <div class="action-bar">
-        <input type="text" class="search-box" placeholder="Search records...">
-        <button onclick="createRecord('${modelName}')">+ New Record</button>
+    const recordsList = recordsContainer.querySelector('.records-list');
+    recordsList.innerHTML = records.map(record => `
+      <div class="record">
+        ${Object.entries(record)
+          .filter(([key]) => key !== 'id')
+          .map(([key, value]) => `
+            <div><strong>${key}:</strong> ${JSON.stringify(value)}</div>
+          `).join('')}
+        <div class="record-actions">
+          <button data-action="edit" data-id="${record.id}">Edit</button>
+          <button data-action="delete" data-id="${record.id}" class="danger">Delete</button>
+        </div>
       </div>
-      <div class="records-list">
-        ${records.map(record => `
-          <div class="record">
-            ${Object.entries(record)
-              .filter(([key]) => key !== 'id')
-              .map(([key, value]) => `
-                <div><strong>${key}:</strong> ${JSON.stringify(value)}</div>
-              `).join('')}
-            <div class="record-actions">
-              <button onclick="editRecord('${modelName}', '${record.id}')">Edit</button>
-              <button onclick="deleteRecord('${modelName}', '${record.id}')" class="danger">Delete</button>
-            </div>
-          </div>
-        `).join('')}
-      </div>
-    `;
+    `).join('');
+
+    // Use event delegation for record actions
+    recordsList.addEventListener('click', async (e) => {
+      const button = e.target.closest('button[data-action]');
+      if (!button) return;
+
+      const action = button.dataset.action;
+      const recordId = button.dataset.id;
+
+      if (action === 'edit') {
+        editRecord(modelName, recordId);
+      } else if (action === 'delete') {
+        deleteRecord(modelName, recordId);
+      }
+    });
   });
 }
 
