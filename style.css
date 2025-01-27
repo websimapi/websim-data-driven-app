@@ -266,27 +266,101 @@ button[type="submit"]:hover {
   margin-top: 5px;
 }
 
+/* Add styles for the record creation form */
+.record-form {
+  background: white;
+  padding: 20px;
+  border-radius: 8px;
+  margin-bottom: 20px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+}
+
+.record-form h3 {
+  margin-top: 0;
+  color: #2c3e50;
+  margin-bottom: 20px;
+}
+
+.form-group {
+  margin-bottom: 15px;
+}
+
+.form-group label {
+  display: block;
+  font-weight: 500;
+  margin-bottom: 5px;
+  color: #2c3e50;
+}
+
+.form-group input,
+.form-group textarea {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.form-group textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+
+.form-group input:focus,
+.form-group textarea:focus {
+  border-color: #3498db;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(52,152,219,0.2);
+}
+
+/* Required field indicator */
+.form-group label::after {
+  content: ' *';
+  color: #e74c3c;
+}
+
+.form-group label:not([for^="required"])::after {
+  content: '';
+}
+
+/* Toast notification styles */
 .toast {
   position: fixed;
   bottom: 20px;
   right: 20px;
-  padding: 15px 25px;
+  padding: 12px 24px;
+  border-radius: 4px;
   background: #333;
   color: white;
-  border-radius: 4px;
+  font-size: 14px;
+  z-index: 1000;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  box-shadow: 0 4px 6px rgba(0,0,0,0.1);
   animation: slideIn 0.3s ease-out;
-  z-index: 1000;
 }
 
 .toast.success {
-  background: #28a745;
+  background: #2ecc71;
 }
 
 .toast.error {
-  background: #dc3545;
+  background: #e74c3c;
+}
+
+.toast button {
+  background: none;
+  border: none;
+  color: white;
+  cursor: pointer;
+  padding: 0;
+  font-size: 18px;
+  opacity: 0.8;
+}
+
+.toast button:hover {
+  opacity: 1;
 }
 
 @keyframes slideIn {
@@ -298,6 +372,73 @@ button[type="submit"]:hover {
     transform: translateX(0);
     opacity: 1;
   }
+}
+
+/* Add new styles for data management */
+.data-manager {
+  max-width: 800px;
+  margin: 0 auto;
+}
+
+.data-entry-form {
+  background: #f8f9fa;
+  padding: 20px;
+  border-radius: 8px;
+  margin-bottom: 30px;
+}
+
+.data-table {
+  margin-top: 30px;
+}
+
+.data-table table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 15px;
+}
+
+.data-table th,
+.data-table td {
+  padding: 12px;
+  text-align: left;
+  border-bottom: 1px solid #ddd;
+}
+
+.data-table th {
+  background: #f8f9fa;
+  font-weight: 600;
+}
+
+.data-table tr:hover {
+  background: #f8f9fa;
+}
+
+.manage-data-btn {
+  background: #6c757d;
+  color: white;
+  border: none;
+  padding: 8px 16px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.manage-data-btn:hover {
+  background: #5a6268;
+}
+
+.delete-entry {
+  background: #dc3545;
+  color: white;
+  border: none;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.9em;
+}
+
+.delete-entry:hover {
+  background: #c82333;
 }
 
 .modal {
@@ -359,94 +500,4 @@ button[type="submit"]:hover {
 .badge.optional {
   background: #e5e7eb;
   color: #374151;
-}
-
-/* Add new styles for data management */
-.data-manager {
-  max-width: 800px;
-  margin: 0 auto;
-}
-
-.data-entry-form {
-  background: #f8f9fa;
-  padding: 20px;
-  border-radius: 8px;
-  margin-bottom: 30px;
-}
-
-.data-table {
-  margin-top: 30px;
-}
-
-.data-table table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-top: 15px;
-}
-
-.data-table th,
-.data-table td {
-  padding: 12px;
-  text-align: left;
-  border-bottom: 1px solid #ddd;
-}
-
-.data-table th {
-  background: #f8f9fa;
-  font-weight: 600;
-}
-
-.data-table tr:hover {
-  background: #f8f9fa;
-}
-
-.form-group {
-  margin-bottom: 15px;
-}
-
-.form-group label {
-  display: block;
-  margin-bottom: 5px;
-  font-weight: 500;
-}
-
-.form-group input,
-.form-group textarea {
-  width: 100%;
-  padding: 8px;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-}
-
-.form-group textarea {
-  min-height: 100px;
-  resize: vertical;
-}
-
-.manage-data-btn {
-  background: #6c757d;
-  color: white;
-  border: none;
-  padding: 8px 16px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.manage-data-btn:hover {
-  background: #5a6268;
-}
-
-.delete-entry {
-  background: #dc3545;
-  color: white;
-  border: none;
-  padding: 4px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 0.9em;
-}
-
-.delete-entry:hover {
-  background: #c82333;
 }

@@ -1,4 +1,4 @@
-// Client mode - Read-only access to collections with ability to create records
+// Client mode - Read-only access to collections with record creation capability
 const room = new WebsimSocket();
 
 // Schema definition will be fetched from server
@@ -27,13 +27,13 @@ async function initializeSchema() {
   });
 }
 
-function createRecordForm(modelName, fields) {
+function createRecordForm(collectionName, model) {
   const form = document.createElement('form');
   form.className = 'record-form';
   
   form.innerHTML = `
     <h3>Create New Record</h3>
-    ${Object.entries(fields).map(([fieldName, config]) => `
+    ${Object.entries(model.fields).map(([fieldName, config]) => `
       <div class="form-group">
         <label>${fieldName}${config.required ? ' *' : ''}</label>
         ${config.type === 'json' 
@@ -55,11 +55,11 @@ function createRecordForm(modelName, fields) {
     const data = Object.fromEntries(formData.entries());
     
     try {
-      await room.collection(modelName).create(data);
+      await room.collection(collectionName).create(data);
       form.reset();
-      showToast('Record created successfully!', 'success');
-    } catch (error) {
-      showToast('Error creating record: ' + error.message, 'error');
+      showToast('Record created successfully', 'success');
+    } catch (err) {
+      showToast(`Error: ${err.message}`, 'error');
     }
   };
 
@@ -85,9 +85,8 @@ function renderCollection(collectionName, schema) {
   title.textContent = collectionName;
   container.appendChild(title);
 
-  // Add form for creating new records
-  const form = createRecordForm(collectionName, schema[collectionName].fields);
-  container.appendChild(form);
+  // Add record creation form
+  container.appendChild(createRecordForm(collectionName, schema[collectionName]));
 
   const recordsContainer = document.createElement('div');
   recordsContainer.id = `${collectionName}-records`;
@@ -138,75 +137,6 @@ function renderApp() {
     app.appendChild(renderCollection(collectionName, schema));
   });
 }
-
-// Add styles specific to the client interface
-const styleSheet = document.createElement('style');
-styleSheet.textContent = `
-  .record-form {
-    background: #f8f9fa;
-    padding: 20px;
-    border-radius: 8px;
-    margin-bottom: 20px;
-  }
-
-  .form-group {
-    margin-bottom: 15px;
-  }
-
-  .form-group label {
-    display: block;
-    margin-bottom: 5px;
-    font-weight: 500;
-  }
-
-  .form-group input,
-  .form-group textarea {
-    width: 100%;
-    padding: 8px;
-    border: 1px solid #ddd;
-    border-radius: 4px;
-  }
-
-  .form-group textarea {
-    min-height: 100px;
-    resize: vertical;
-  }
-
-  .toast {
-    position: fixed;
-    bottom: 20px;
-    right: 20px;
-    padding: 15px 25px;
-    background: #333;
-    color: white;
-    border-radius: 4px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    animation: slideIn 0.3s ease-out;
-    z-index: 1000;
-  }
-
-  .toast.success {
-    background: #28a745;
-  }
-
-  .toast.error {
-    background: #dc3545;
-  }
-
-  @keyframes slideIn {
-    from {
-      transform: translateX(100%);
-      opacity: 0;
-    }
-    to {
-      transform: translateX(0);
-      opacity: 1;
-    }
-  }
-`;
-document.head.appendChild(styleSheet);
 
 // Initialize schema subscription and render
 initializeSchema();
