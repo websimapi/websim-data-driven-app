@@ -2,13 +2,69 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Data-Driven App</title>
+  <title>Data-Driven App Launcher</title>
   <style>
     body {
       font-family: system-ui, sans-serif;
       max-width: 800px;
       margin: 0 auto;
       padding: 20px;
+      background-color: #f5f5f5;
+    }
+    .launcher {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+      padding: 40px;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+      margin-top: 100px;
+    }
+    .launcher h1 {
+      color: #333;
+      margin: 0;
+      text-align: center;
+    }
+    .buttons {
+      display: flex;
+      gap: 20px;
+    }
+    .mode-button {
+      padding: 15px 30px;
+      font-size: 1.1em;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    .mode-button:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+    }
+    .server-mode {
+      background-color: #4CAF50;
+      color: white;
+    }
+    .client-mode {
+      background-color: #2196F3;
+      color: white;
+    }
+    .description {
+      text-align: center;
+      color: #666;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+    .mode-button:active {
+      transform: translateY(0);
+    }
+    #app {
+      display: none;
+    }
+    #launcher {
+      display: block;
     }
     .collection {
       margin-bottom: 30px;
@@ -34,15 +90,16 @@
   </style>
 </head>
 <body>
+  <div id="launcher" class="launcher">
+    <h1>Data-Driven App Launcher</h1>
+    <p class="description">Choose your mode to begin. Server mode provides full CRUD access, while Client mode offers a read-only view of the data.</p>
+    <div class="buttons">
+      <button class="mode-button server-mode" onclick="startApp('server')">Server Mode</button>
+      <button class="mode-button client-mode" onclick="startApp('client')">Client Mode</button>
+    </div>
+  </div>
   <div id="app"></div>
-  <script>
-    // Determine if we're in server mode based on URL param
-    const isServerMode = new URLSearchParams(window.location.search).get('mode') === 'server';
-    const script = document.createElement('script');
-    script.type = 'module';
-    script.src = isServerMode ? 'server.js' : 'client.js';
-    document.body.appendChild(script);
-  </script>
+  <script src="main.js"></script>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
 </body>
 </html>
