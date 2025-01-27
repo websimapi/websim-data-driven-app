@@ -77,38 +77,39 @@ async function initializeSchemaSystem() {
   dynamicModels = {};
   modelStats = {};
   
-  // First add published models from database
+  // Combine published models and draft models
   for (const model of publishedModels) {
     dynamicModels[model.name] = {
       ...model,
       published: true
     };
-
-    // Calculate stats for published models
-    const records = await room.collection(model.name).getList();
-    modelStats[model.name] = {
-      recordCount: records.length,
-      lastUpdated: records.length ? new Date(Math.max(...records.map(r => new Date(r.created_at)))) : null
-    };
   }
 
-  // Then add draft models from localStorage
+  // Add draft models
   Object.entries(draftModels).forEach(([name, model]) => {
-    if (!dynamicModels[name]) {  // Only add if not already published
+    if (!dynamicModels[name]) {
       dynamicModels[name] = {
         ...model,
         published: false
       };
-      
-      // Get stats from localStorage for draft models
-      const storageKey = `model_data_${name}`;
-      const draftData = JSON.parse(localStorage.getItem(storageKey) || '[]');
-      modelStats[name] = {
-        recordCount: draftData.length,
-        lastUpdated: draftData.length ? new Date(Math.max(...draftData.map(r => new Date(r.created_at)))) : null
-      };
     }
   });
+  
+  // Calculate stats for all models
+  for (const [name, model] of Object.entries(dynamicModels)) {
+    if (model.published) {
+      const records = await room.collection(name).getList();
+      modelStats[name] = {
+        recordCount: records.length,
+        lastUpdated: records.length ? new Date(Math.max(...records.map(r => new Date(r.created_at)))) : null
+      };
+    } else {
+      modelStats[name] = {
+        recordCount: 0,
+        lastUpdated: null
+      };
+    }
+  }
   
   broadcastSchema();
 }
@@ -126,12 +127,7 @@ room.onmessage = (event) => {
       break;
     
     case 'draft_models_update':
-      // Only update if the data is different from our current drafts
-      if (JSON.stringify(data) !== JSON.stringify(draftModels)) {
-        draftModels = data;
-        localStorage.setItem(DRAFT_MODELS_KEY, JSON.stringify(draftModels));
-        initializeSchemaSystem();
-      }
+     !function(){if(JSON.stringify(data)!==JSON.stringify(draftModels)){draftModels=data;localStorage.setItem(DRAFT_MODELS_KEY,JSON.stringify(draftModels));initializeSchemaSystem();}}();
       break;
   }
 };
@@ -422,7 +418,10 @@ function renderModels(container) {
   container.innerHTML = `
     <div class="action-bar">
       <h1>Data Models</h1>
-      <button id="newModelBtn">+ New Model</button>
+      <div class="action-buttons">
+        <button id="previewClientBtn">Preview Client View</button>
+        <button id="newModelBtn">+ New Model</button>
+      </div>
     </div>
     <div class="model-list">
       ${Object.entries(dynamicModels).map(([name, model]) => `
@@ -434,14 +433,21 @@ function renderModels(container) {
             <small>${Object.keys(model.fields).length} fields</small> ·
             <small>${modelStats[name]?.recordCount || 0} records</small>
           </div>
-          <div class="actions">
-            <button class="manage-data-btn">Manage Data</button>
-            ${!model.published ? `<button class="publish-btn">Publish</button>` : ''}
-          </div>
+          ${!model.published ? `
+            <div class="actions">
+              <button class="manage-data-btn">Manage Data</button>
+              <button class="publish-btn">Publish</button>
+            </div>
+          ` : ''}
         </div>
       `).join('')}
     </div>
   `;
+
+  // Add event listener for preview button
+  container.querySelector('#previewClientBtn').addEventListener('click', () => {
+    showClientPreview();
+  });
 
   // Add event listeners using delegation
   const modelList = container.querySelector('.model-list');
@@ -452,9 +458,10 @@ function renderModels(container) {
     const modelName = modelCard.dataset.model;
     const model = dynamicModels[modelName];
 
-    if (e.target.classList.contains('manage-data-btn')) {
-      document.body.appendChild(createModal('Manage Model Data', createDataManager(modelName, model.published)));
+    if (e.target.classList.contains('manage-data-btn') && !model.published) {
+      document.body.appendChild(createModal('Manage Model Data', createDataManager(modelName)));
     } else if (e.target.classList.contains('publish-btn') && !model.published) {
+      // Show confirmation dialog before publishing
       if (confirm(`Are you sure you want to publish the "${modelName}" model? This will make it available to all clients and transfer any draft data to the live database.`)) {
         const publishedModel = {
           ...model,
@@ -472,13 +479,27 @@ function renderModels(container) {
   });
 }
 
-// Modified createDataManager to handle both draft and published data
-function createDataManager(modelName, isPublished) {
+// Add new function to manage unpublished model data
+function createDataManager(modelName) {
   const container = document.createElement('div');
   container.className = 'data-manager';
 
   const model = dynamicModels[modelName];
-  if (!model) return container;
+  if (!model || model.published) return container;
+
+  // Get data from localStorage
+  const storageKey = `model_data_${modelName}`;
+  let modelData = JSON.parse(localStorage.getItem(storageKey) || '[]');
+
+  function saveModelData() {
+    localStorage.setItem(storageKey, JSON.stringify(modelData));
+    // Broadcast changes to other admins
+    room.send({
+      type: 'model_data_update',
+      modelName,
+      data: modelData
+    });
+  }
 
   // Create form for new entries
   const form = document.createElement('form');
@@ -501,40 +522,20 @@ function createDataManager(modelName, isPublished) {
     <button type="submit">Add Entry</button>
   `;
 
-  form.onsubmit = async (e) => {
+  form.onsubmit = (e) => {
     e.preventDefault();
     const formData = new FormData(e.target);
     const data = Object.fromEntries(formData.entries());
     
-    try {
-      if (isPublished) {
-        // If published, save to database
-        await room.collection(modelName).create(data);
-      } else {
-        // If draft, save to localStorage
-        const storageKey = `model_data_${modelName}`;
-        const existingData = JSON.parse(localStorage.getItem(storageKey) || '[]');
-        const newEntry = {
-          ...data,
-          id: Date.now().toString(),
-          created_at: new Date().toISOString()
-        };
-        existingData.push(newEntry);
-        localStorage.setItem(storageKey, JSON.stringify(existingData));
-        // Broadcast changes to other admins
-        room.send({
-          type: 'model_data_update',
-          modelName,
-          data: existingData
-        });
-      }
-      
-      form.reset();
-      renderDataTable();
-      showToast('Entry added successfully', 'success');
-    } catch (err) {
-      showToast(`Error: ${err.message}`, 'error');
-    }
+    // Add timestamp
+    data.created_at = new Date().toISOString();
+    data.id = Date.now().toString();
+    
+    modelData.push(data);
+    saveModelData();
+    renderDataTable();
+    form.reset();
+    showToast('Entry added successfully', 'success');
   };
 
   // Create table for existing entries
@@ -542,40 +543,26 @@ function createDataManager(modelName, isPublished) {
   dataTable.className = 'data-table';
 
   function renderDataTable() {
-    if (isPublished) {
-      // If published, subscribe to database updates
-      room.collection(modelName).subscribe(records => {
-        updateTableContent(records);
-      });
-    } else {
-      // If draft, get data from localStorage
-      const storageKey = `model_data_${modelName}`;
-      const records = JSON.parse(localStorage.getItem(storageKey) || '[]');
-      updateTableContent(records);
-    }
-  }
-
-  function updateTableContent(records) {
     dataTable.innerHTML = `
       <h3>Existing Entries</h3>
-      ${records.length === 0 ? '<p>No entries yet</p>' : `
+      ${modelData.length === 0 ? '<p>No entries yet</p>' : `
         <table>
           <thead>
             <tr>
-              ${Object.keys(model.fields).map(field => `
+              〖${Object.keys(model.fields).map(field => `
                 <th>${field}</th>
-              `).join('')}
+              `).join('')}〗
               <th>Actions</th>
             </tr>
           </thead>
           <tbody>
-            ${records.map(entry => `
+            ${modelData.map(entry => `
               <tr>
                 ${Object.keys(model.fields).map(field => `
                   <td>${entry[field] || ''}</td>
                 `).join('')}
                 <td>
-                  ${!isPublished ? `<button type="button" class="delete-entry" data-id="${entry.id}">Delete</button>` : ''}
+                  <button type="button" class="delete-entry" data-id="${entry.id}">Delete</button>
                 </td>
               </tr>
             `).join('')}
@@ -584,30 +571,28 @@ function createDataManager(modelName, isPublished) {
       `}
     `;
 
-    if (!isPublished) {
-      // Add event listeners for delete buttons (only for draft data)
-      dataTable.querySelectorAll('.delete-entry').forEach(button => {
-        button.onclick = () => {
-          const id = button.dataset.id;
-          const storageKey = `model_data_${modelName}`;
-          const records = JSON.parse(localStorage.getItem(storageKey) || '[]');
-          const updatedRecords = records.filter(entry => entry.id !== id);
-          localStorage.setItem(storageKey, JSON.stringify(updatedRecords));
-          // Broadcast changes to other admins
-          room.send({
-            type: 'model_data_update',
-            modelName,
-            data: updatedRecords
-          });
-          renderDataTable();
-          showToast('Entry deleted successfully', 'success');
-        };
-      });
-    }
+    // Add event listeners for delete buttons
+    dataTable.querySelectorAll('.delete-entry').forEach(button => {
+      button.onclick = () => {
+        const id = button.dataset.id;
+        modelData = modelData.filter(entry => entry.id !== id);
+        saveModelData();
+        renderDataTable();
+        showToast('Entry deleted successfully', 'success');
+      };
+    });
   }
 
   // Initial render
   renderDataTable();
+
+  // Subscribe to data updates from other admins
+  room.onmessage = (event) => {
+    if (event.data.type === 'model_data_update' && event.data.modelName === modelName) {
+      modelData = event.data.data;
+      renderDataTable();
+    }
+  };
 
   container.appendChild(form);
   container.appendChild(dataTable);
@@ -906,6 +891,98 @@ async function deleteRecord(modelName, recordId) {
     }
   }
 }
+
+// Add new function to create client preview
+function showClientPreview() {
+  const previewContainer = document.createElement('div');
+  previewContainer.className = 'client-preview';
+
+  // Filter for only published models
+  const publishedModels = Object.entries(dynamicModels)
+    .filter(([, model]) => model.published)
+    .reduce((acc, [name, model]) => {
+      acc[name] = model;
+      return acc;
+    }, {});
+
+  // Render each published collection
+  Object.keys(publishedModels).forEach(collectionName => {
+    const collectionContainer = document.createElement('div');
+    collectionContainer.className = 'collection-preview';
+    
+    const title = document.createElement('h2');
+    title.textContent = collectionName;
+    collectionContainer.appendChild(title);
+
+    const recordsContainer = document.createElement('div');
+    recordsContainer.className = 'records-container';
+
+    // Subscribe to collection updates
+    room.collection(collectionName).subscribe(records => {
+      recordsContainer.innerHTML = records.length === 0 
+        ? '<p>No records found</p>'
+        : records.map(record => `
+          <div class="record">
+            ${Object.entries(record)
+              .filter(([key]) => key !== 'id')
+              .map(([key, value]) => `
+                <div><strong>${key}:</strong> ${JSON.stringify(value)}</div>
+              `).join('')}
+          </div>
+        `).join('');
+    });
+
+    collectionContainer.appendChild(recordsContainer);
+    previewContainer.appendChild(collectionContainer);
+  });
+
+  // Create modal with preview
+  const modal = createModal('Client Preview', previewContainer);
+  document.body.appendChild(modal);
+}
+
+// Update CSS styles
+document.head.appendChild(document.createElement('style')).textContent = `
+  .client-preview {
+    padding: 20px;
+    background: #f8f9fa;
+    border-radius: 8px;
+    max-height: 70vh;
+    overflow-y: auto;
+  }
+
+  .collection-preview {
+    background: white;
+    padding: 15px;
+    margin-bottom: 20px;
+    border-radius: 6px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+  }
+
+  .collection-preview h2 {
+    margin-top: 0;
+    color: #2c3e50;
+    font-size: 1.5em;
+  }
+
+  .records-container {
+    display: grid;
+    gap: 10px;
+  }
+
+  .action-buttons {
+    display: flex;
+    gap: 10px;
+  }
+
+  #previewClientBtn {
+    background: #6c757d;
+  }
+
+  #previewClientBtn:hover {
+    background: #5a6268;
+  }
+`;
 
 // Initialize
 initializeSchemaSystem().then(() => {
