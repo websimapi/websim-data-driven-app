@@ -361,6 +361,62 @@ button[type="submit"]:hover {
   color: #374151;
 }
 
+/* Add new styles for model filters and indicators */
+.model-filters {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.filter-btn {
+  background: #f8f9fa;
+  border: none;
+  padding: 8px 16px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.filter-btn.active {
+  background: #3498db;
+  color: white;
+}
+
+.status-badge {
+  padding: 4px 8px;
+  border-radius: 12px;
+  font-size: 0.8em;
+  font-weight: 500;
+  margin-right: 8px;
+}
+
+.status-badge.published {
+  background: #d4edda;
+  color: #155724;
+}
+
+.status-badge.draft {
+  background: #fff3cd;
+  color: #856404;
+}
+
+.database-indicator, .storage-indicator {
+  font-size: 0.7em;
+  padding: 2px 6px;
+  border-radius: 8px;
+  margin-left: 8px;
+}
+
+.database-indicator {
+  background: #e3f2fd;
+  color: #0d47a1;
+}
+
+.storage-indicator {
+  background: #fff3e0;
+  color: #e65100;
+}
+
 /* Add new styles for data management */
 .data-manager {
   max-width: 800px;
@@ -449,45 +505,4 @@ button[type="submit"]:hover {
 
 .delete-entry:hover {
   background: #c82333;
-}
-
-/* Add these new styles at the end of the file */
-.filter-section {
-  margin-bottom: 20px;
-}
-
-.filter-buttons {
-  display: flex;
-  gap: 10px;
-}
-
-.filter-btn {
-  padding: 8px 16px;
-  border: 1px solid #ddd;
-  background: white;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.filter-btn.active {
-  background: #3498db;
-  color: white;
-  border-color: #3498db;
-}
-
-.filter-btn:hover {
-  background: #f8f9fa;
-}
-
-.filter-btn.active:hover {
-  background: #2980b9;
-}
-
-.model-card[data-type="published"] {
-  border-left: 4px solid #28a745;
-}
-
-.model-card[data-type="draft"] {
-  border-left: 4px solid #ffc107;
 }
