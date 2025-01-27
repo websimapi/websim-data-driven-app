@@ -50,7 +50,10 @@ function createModal(title, content) {
 
 // Schema management
 async function initializeSchemaSystem() {
-  const models = await room.collection('models').getList();
+  const models = await room.collection('models')
+    .filter({ deleted: { $ne: true } }) // Only get non-deleted models
+    .getList();
+  
   dynamicModels = {};
   modelStats = {};
   
@@ -63,7 +66,10 @@ async function initializeSchemaSystem() {
     };
     
     // Calculate stats
-    const records = await room.collection(model.name).getList();
+    const records = await room.collection(model.name)
+      .filter({ deleted: { $ne: true } }) // Only get non-deleted records
+      .getList();
+    
     modelStats[model.name] = {
       recordCount: records.length,
       lastUpdated: records.length ? new Date(Math.max(...records.map(r => new Date(r.created_at)))) : null
@@ -397,20 +403,22 @@ function renderModels(container) {
       <button id="newModelBtn">+ New Model</button>
     </div>
     <div class="model-list">
-      ${Object.entries(dynamicModels).map(([name, model]) => `
-        <div class="model-card" data-model="${name}">
-          <h3>${name}</h3>
-          <p>${model.description || ''}</p>
-          <div class="model-stats">
-            <small>${Object.keys(model.fields).length} fields</small> ·
-            <small>${modelStats[name]?.recordCount || 0} records</small>
+      ${Object.entries(dynamicModels)
+        .filter(([name, model]) => !model.deleted) // Filter out deleted models
+        .map(([name, model]) => `
+          <div class="model-card" data-model="${name}">
+            <h3>${name}</h3>
+            <p>${model.description || ''}</p>
+            <div class="model-stats">
+              <small>${Object.keys(model.fields).length} fields</small> ·
+              <small>${modelStats[name]?.recordCount || 0} records</small>
+            </div>
+            <div class="actions">
+              <button class="edit-btn">Edit</button>
+              <button class="delete-btn danger">Delete</button>
+            </div>
           </div>
-          <div class="actions">
-            <button class="edit-btn">Edit</button>
-            <button class="delete-btn danger">Delete</button>
-          </div>
-        </div>
-      `).join('')}
+        `).join('')}
     </div>
   `;
 
@@ -423,36 +431,51 @@ function renderModels(container) {
     const modelName = modelCard.dataset.model;
     
     if (e.target.classList.contains('edit-btn')) {
-      const models = await room.collection('models').filter({ name: modelName }).getList();
+      const models = await room.collection('models').filter({ 
+        name: modelName,
+        deleted: { $ne: true } // Only get non-deleted models
+      }).getList();
       if (models.length) {
         document.body.appendChild(createModal('Edit Model', createModelEditor(models[0])));
       }
     } else if (e.target.classList.contains('delete-btn')) {
       if (confirm(`Are you sure you want to delete the model "${modelName}"?`)) {
         try {
-          // Find and delete the model document
-          const models = await room.collection('models').filter({ name: modelName }).getList();
-          if (models.length > 0) {
-            const modelDoc = models[0];
-            // Delete the model document
-            await room.collection('models').delete(modelDoc.id);
-            
-            // Remove from dynamic models and stats
-            delete dynamicModels[modelName];
-            delete modelStats[modelName];
+          // Find the model document first
+          const models = await room.collection('models').filter({ 
+            name: modelName,
+            deleted: { $ne: true } // Only get non-deleted models
+          }).getList();
+          if (models.length) {
+            // Create a blank record to indicate deletion
+            const blankModel = {
+              name: modelName,
+              description: '',
+              fields: {},
+              relationships: {},
+              timestamps: false,
+              softDelete: false,
+              deleted: true,
+              deleted_at: new Date().toISOString(),
+              original_id: models[0].id
+            };
+
+            // Create the blank record
+            await room.collection('models').create(blankModel);
             
             // Reinitialize schema system
             await initializeSchemaSystem();
             
-            showToast('Model deleted successfully', 'success');
+            // Show success message
+            showToast('Model marked as deleted successfully', 'success');
             
-            // Re-render models view
+            // Re-render the models view
             renderModels(container);
           } else {
             showToast('Model not found', 'error');
           }
         } catch (err) {
-          showToast(`Error deleting model: ${err.message}`, 'error');
+          showToast(`Error: ${err.message}`, 'error');
         }
       }
     }
@@ -662,8 +685,29 @@ async function editRecord(modelName, recordId) {
 async function deleteRecord(modelName, recordId) {
   if (confirm(`Are you sure you want to delete this record?`)) {
     try {
-      await room.collection(modelName).delete(recordId);
-      showToast('Record deleted successfully', 'success');
+      // First get the existing record
+      const record = await room.collection(modelName).get(recordId);
+      if (!record) {
+        throw new Error('Record not found');
+      }
+
+      // Create a new blank record with the same name to indicate deletion
+      const blankRecord = {
+        name: record.name, // Preserve the name
+        description: '', // Blank out description
+        fields: {}, // Empty fields
+        relationships: {}, // Empty relationships
+        timestamps: false,
+        softDelete: false,
+        deleted: true, // Add a deleted flag
+        deleted_at: new Date().toISOString(), // Add deletion timestamp
+        original_id: recordId // Reference to original record
+      };
+
+      // Create the blank record
+      await room.collection(modelName).create(blankRecord);
+
+      showToast('Record marked as deleted successfully', 'success');
     } catch (err) {
       showToast(`Error: ${err.message}`, 'error');
     }
