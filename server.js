@@ -406,7 +406,7 @@ function createRelationshipEditor(existingRelationships = {}) {
   return container;
 }
 
-// Modified model list rendering to show draft/published status
+// Modified model list rendering to remove edit/delete buttons and add data management
 function renderModels(container) {
   container.innerHTML = `
     <div class="action-bar">
@@ -423,10 +423,11 @@ function renderModels(container) {
             <small>${Object.keys(model.fields).length} fields</small> ·
             <small>${modelStats[name]?.recordCount || 0} records</small>
           </div>
-          <div class="actions">
-            <button class="edit-btn">Edit</button>
-            <button class="delete-btn danger">Delete</button>
-          </div>
+          ${!model.published ? `
+            <div class="actions">
+              <button class="manage-data-btn">Manage Data</button>
+            </div>
+          ` : ''}
         </div>
       `).join('')}
     </div>
@@ -439,43 +440,10 @@ function renderModels(container) {
     if (!modelCard) return;
     
     const modelName = modelCard.dataset.model;
-    
-    if (e.target.classList.contains('edit-btn')) {
-      const model = await room.collection('models').filter({ name: modelName }).getList();
-      if (model.length) {
-        document.body.appendChild(createModal('Edit Model', createModelEditor(model[0])));
-      }
-    } else if (e.target.classList.contains('delete-btn')) {
-      if (confirm(`Are you sure you want to delete the model "${modelName}"?`)) {
-        try {
-          // Find the model document first
-          const models = await room.collection('models').filter({ name: modelName }).getList();
-          if (models.length) {
-            // Delete the model document
-            await room.collection('models').delete(models[0].id);
-            
-            // Remove from dynamic models
-            delete dynamicModels[modelName];
-            delete modelStats[modelName];
-            
-            // Reinitialize schema system
-            await initializeSchemaSystem();
-            
-            // Show success message
-            showToast('Model deleted successfully', 'success');
-            
-            // Re-render the models view
-            const content = document.querySelector('.main-content');
-            if (content) {
-              renderModels(content);
-            }
-          } else {
-            showToast('Model not found', 'error');
-          }
-        } catch (err) {
-          showToast(`Error: ${err.message}`, 'error');
-        }
-      }
+    const model = dynamicModels[modelName];
+
+    if (e.target.classList.contains('manage-data-btn') && !model.published) {
+      document.body.appendChild(createModal('Manage Model Data', createDataManager(modelName)));
     }
   });
 
@@ -483,6 +451,126 @@ function renderModels(container) {
   container.querySelector('#newModelBtn').addEventListener('click', () => {
     document.body.appendChild(createModal('Create Model', createModelEditor()));
   });
+}
+
+// Add new function to manage unpublished model data
+function createDataManager(modelName) {
+  const container = document.createElement('div');
+  container.className = 'data-manager';
+
+  const model = dynamicModels[modelName];
+  if (!model || model.published) return container;
+
+  // Get data from localStorage
+  const storageKey = `model_data_${modelName}`;
+  let modelData = JSON.parse(localStorage.getItem(storageKey) || '[]');
+
+  function saveModelData() {
+    localStorage.setItem(storageKey, JSON.stringify(modelData));
+    // Broadcast changes to other admins
+    room.send({
+      type: 'model_data_update',
+      modelName,
+      data: modelData
+    });
+  }
+
+  // Create form for new entries
+  const form = document.createElement('form');
+  form.className = 'data-entry-form';
+  form.innerHTML = `
+    <h3>Add New Entry</h3>
+    ${Object.entries(model.fields).map(([fieldName, config]) => `
+      <div class="form-group">
+        <label>${fieldName}${config.required ? ' *' : ''}</label>
+        ${config.type === 'json' 
+          ? `<textarea name="${fieldName}" ${config.required ? 'required' : ''}></textarea>`
+          : `<input 
+              type="${config.type === 'number' ? 'number' : config.type === 'date' ? 'date' : 'text'}"
+              name="${fieldName}"
+              ${config.required ? 'required' : ''}
+            >`
+        }
+      </div>
+    `).join('')}
+    <button type="submit">Add Entry</button>
+  `;
+
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    const data = Object.fromEntries(formData.entries());
+    
+    // Add timestamp
+    data.created_at = new Date().toISOString();
+    data.id = Date.now().toString();
+    
+    modelData.push(data);
+    saveModelData();
+    renderDataTable();
+    form.reset();
+    showToast('Entry added successfully', 'success');
+  };
+
+  // Create table for existing entries
+  const dataTable = document.createElement('div');
+  dataTable.className = 'data-table';
+
+  function renderDataTable() {
+    dataTable.innerHTML = `
+      <h3>Existing Entries</h3>
+      ${modelData.length === 0 ? '<p>No entries yet</p>' : `
+        <table>
+          <thead>
+            <tr>
+              ${Object.keys(model.fields).map(field => `
+                <th>${field}</th>
+              `).join('')}
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${modelData.map(entry => `
+              <tr>
+                ${Object.keys(model.fields).map(field => `
+                  <td>${entry[field] || ''}</td>
+                `).join('')}
+                <td>
+                  <button type="button" class="delete-entry" data-id="${entry.id}">Delete</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `}
+    `;
+
+    // Add event listeners for delete buttons
+    dataTable.querySelectorAll('.delete-entry').forEach(button => {
+      button.onclick = () => {
+        const id = button.dataset.id;
+        modelData = modelData.filter(entry => entry.id !== id);
+        saveModelData();
+        renderDataTable();
+        showToast('Entry deleted successfully', 'success');
+      };
+    });
+  }
+
+  // Initial render
+  renderDataTable();
+
+  // Subscribe to data updates from other admins
+  room.onmessage = (event) => {
+    if (event.data.type === 'model_data_update' && event.data.modelName === modelName) {
+      modelData = event.data.data;
+      renderDataTable();
+    }
+  };
+
+  container.appendChild(form);
+  container.appendChild(dataTable);
+  return container;
 }
 
 // Enhanced Admin UI
@@ -626,8 +714,8 @@ function showModelRecords(modelName) {
             <div><strong>${key}:</strong> ${JSON.stringify(value)}</div>
           `).join('')}
         <div class="record-actions">
-          <button data-action="edit" data-id="${record.id}">Edit</button>
-          <button data-action="delete" data-id="${record.id}" class="danger">Delete</button>
+          <button class="edit-btn" data-action="edit" data-id="${record.id}">Edit</button>
+          <button class="delete-btn danger" data-action="delete" data-id="${record.id}">Delete</button>
         </div>
       </div>
     `).join('');
