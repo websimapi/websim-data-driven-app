@@ -406,35 +406,17 @@ function renderModels(container) {
             <small>${modelStats[name]?.recordCount || 0} records</small>
           </div>
           <div class="actions">
-            <button data-action="edit" data-model="${name}">Edit</button>
-            <button data-action="delete" data-model="${name}" class="danger">Delete</button>
+            <button onclick="editModel('${name}')" class="edit-btn">Edit</button>
+            <button onclick="deleteModel('${name}')" class="danger delete-btn">Delete</button>
           </div>
         </div>
       `).join('')}
     </div>
   `;
 
-  // Add event listeners after rendering
+  // Add event listener for new model button
   container.querySelector('#newModelBtn').addEventListener('click', () => {
     document.body.appendChild(createModal('Create Model', createModelEditor()));
-  });
-
-  // Use event delegation for model actions
-  container.querySelector('.model-list').addEventListener('click', async (e) => {
-    const button = e.target.closest('button[data-action]');
-    if (!button) return;
-
-    const action = button.dataset.action;
-    const modelName = button.dataset.model;
-
-    if (action === 'edit') {
-      const model = await room.collection('models').filter({ name: modelName }).getList();
-      if (model.length) {
-        document.body.appendChild(createModal('Edit Model', createModelEditor(model[0])));
-      }
-    } else if (action === 'delete') {
-      await deleteModel(modelName);
-    }
   });
 }
 
@@ -448,11 +430,29 @@ async function editModel(modelName) {
 async function deleteModel(modelName) {
   if (confirm(`Are you sure you want to delete the model "${modelName}"?`)) {
     try {
-      const model = await room.collection('models').filter({ name: modelName }).getList();
-      if (model.length) {
-        await room.collection('models').delete(model[0].id);
+      // Find the model document first
+      const models = await room.collection('models').filter({ name: modelName }).getList();
+      if (models.length) {
+        // Delete the model document
+        await room.collection('models').delete(models[0].id);
+        
+        // Remove from dynamic models
+        delete dynamicModels[modelName];
+        delete modelStats[modelName];
+        
+        // Reinitialize schema system
         await initializeSchemaSystem();
+        
+        // Show success message
         showToast('Model deleted successfully', 'success');
+        
+        // Re-render the models view
+        const content = document.querySelector('.main-content');
+        if (content) {
+          renderModels(content);
+        }
+      } else {
+        showToast('Model not found', 'error');
       }
     } catch (err) {
       showToast(`Error: ${err.message}`, 'error');
