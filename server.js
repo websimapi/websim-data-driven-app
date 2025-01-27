@@ -137,6 +137,15 @@ room.onmessage = (event) => {
   }
 };
 
+// Add the missing broadcastSchema function
+function broadcastSchema() {
+  // Broadcast current schema to all connected clients
+  room.send({
+    type: 'schema',
+    data: dynamicModels
+  });
+}
+
 // Modified model creation/update functions
 async function saveModel(modelData, existingModel = null) {
   const isPublished = modelData.published || false;
