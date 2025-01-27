@@ -450,3 +450,44 @@ button[type="submit"]:hover {
 .delete-entry:hover {
   background: #c82333;
 }
+
+/* Add these new styles at the end of the file */
+.filter-section {
+  margin-bottom: 20px;
+}
+
+.filter-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.filter-btn {
+  padding: 8px 16px;
+  border: 1px solid #ddd;
+  background: white;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.filter-btn.active {
+  background: #3498db;
+  color: white;
+  border-color: #3498db;
+}
+
+.filter-btn:hover {
+  background: #f8f9fa;
+}
+
+.filter-btn.active:hover {
+  background: #2980b9;
+}
+
+.model-card[data-type="published"] {
+  border-left: 4px solid #28a745;
+}
+
+.model-card[data-type="draft"] {
+  border-left: 4px solid #ffc107;
+}

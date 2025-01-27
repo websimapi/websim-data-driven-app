@@ -418,33 +418,70 @@ function createRelationshipEditor(existingRelationships = {}) {
   return container;
 }
 
-// Modified model list rendering to remove edit/delete buttons and add data management
 function renderModels(container) {
   container.innerHTML = `
     <div class="action-bar">
       <h1>Data Models</h1>
+      <div class="filter-section">
+        <div class="filter-buttons">
+          <button class="filter-btn active" data-filter="all">All Models</button>
+          <button class="filter-btn" data-filter="published">Published</button>
+          <button class="filter-btn" data-filter="draft">Drafts</button>
+        </div>
+      </div>
       <button id="newModelBtn">+ New Model</button>
     </div>
     <div class="model-list">
-      ${Object.entries(dynamicModels).map(([name, model]) => `
-        <div class="model-card ${model.published ? 'published' : 'draft'}" data-model="${name}">
-          <div class="model-status">${model.published ? 'Published' : 'Draft'}</div>
-          <h3>${name}</h3>
-          <p>${model.description || ''}</p>
-          <div class="model-stats">
-            <small>${Object.keys(model.fields).length} fields</small> ·
-            <small>${modelStats[name]?.recordCount || 0} records</small>
-          </div>
-          ${!model.published ? `
-            <div class="actions">
-              <button class="manage-data-btn">Manage Data</button>
-              <button class="publish-btn">Publish</button>
+      ${Object.entries(dynamicModels)
+        .map(([name, model]) => `
+          <div class="model-card ${model.published ? 'published' : 'draft'}" 
+               data-model="${name}" 
+               data-type="${model.published ? 'published' : 'draft'}">
+            <div class="model-status">${model.published ? 'Published' : 'Draft'}</div>
+            <h3>${name}</h3>
+            <p>${model.description || ''}</p>
+            <div class="model-stats">
+              <small>${Object.keys(model.fields).length} fields</small> ·
+              <small>${modelStats[name]?.recordCount || 0} records</small>
+              ${model.published ? `
+                <small>· Published</small>
+              ` : ''}
             </div>
-          ` : ''}
-        </div>
-      `).join('')}
+            ${!model.published ? `
+              <div class="actions">
+                <button class="manage-data-btn">Manage Data</button>
+                <button class="publish-btn">Publish</button>
+              </div>
+            ` : ''}
+          </div>
+        `).join('')}
     </div>
   `;
+
+  // Add filtering functionality
+  const filterButtons = container.querySelectorAll('.filter-btn');
+  const modelCards = container.querySelectorAll('.model-card');
+
+  filterButtons.forEach(button => {
+    button.addEventListener('click', () => {
+      // Update active state of buttons
+      filterButtons.forEach(btn => btn.classList.remove('active'));
+      button.classList.add('active');
+
+      const filter = button.dataset.filter;
+      
+      // Show/hide cards based on filter
+      modelCards.forEach(card => {
+        if (filter === 'all') {
+          card.style.display = 'block';
+        } else if (filter === 'published') {
+          card.style.display = card.dataset.type === 'published' ? 'block' : 'none';
+        } else if (filter === 'draft') {
+          card.style.display = card.dataset.type === 'draft' ? 'block' : 'none';
+        }
+      });
+    });
+  });
 
   // Add event listeners using delegation
   const modelList = container.querySelector('.model-list');
@@ -458,7 +495,6 @@ function renderModels(container) {
     if (e.target.classList.contains('manage-data-btn') && !model.published) {
       document.body.appendChild(createModal('Manage Model Data', createDataManager(modelName)));
     } else if (e.target.classList.contains('publish-btn') && !model.published) {
-      // Show confirmation dialog before publishing
       if (confirm(`Are you sure you want to publish the "${modelName}" model? This will make it available to all clients and transfer any draft data to the live database.`)) {
         const publishedModel = {
           ...model,
@@ -522,6 +558,7 @@ function createDataManager(modelName) {
   form.onsubmit = (e) => {
     e.preventDefault();
     const formData = new FormData(e.target);
+    
     const data = Object.fromEntries(formData.entries());
     
     // Add timestamp
