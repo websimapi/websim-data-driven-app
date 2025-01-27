@@ -488,7 +488,7 @@ function createDataManager(modelName) {
   if (!model || model.published) return container;
 
   // Get data from localStorage
-  const storageKey = `model_data_${modelName}`;
+  const storageKey = `model_data_${ModelState}`;
   let modelData = JSON.parse(localStorage.getItem(storageKey) || '[]');
 
   function saveModelData() {
@@ -525,6 +525,7 @@ function createDataManager(modelName) {
   form.onsubmit = (e) => {
     e.preventDefault();
     const formData = new FormData(e.target);
+    
     const data = Object.fromEntries(formData.entries());
     
     // Add timestamp
@@ -892,10 +893,14 @@ async function deleteRecord(modelName, recordId) {
   }
 }
 
-// Add new function to create client preview
+// Update the showClientPreview function to accurately mirror the client view
 function showClientPreview() {
+  // Create container for the preview
   const previewContainer = document.createElement('div');
   previewContainer.className = 'client-preview';
+  
+  // Add client mode header to match client view
+  previewContainer.innerHTML = '<h1>Client Mode - Read Only</h1>';
 
   // Filter for only published models
   const publishedModels = Object.entries(dynamicModels)
@@ -905,43 +910,64 @@ function showClientPreview() {
       return acc;
     }, {});
 
-  // Render each published collection
-  Object.keys(publishedModels).forEach(collectionName => {
-    const collectionContainer = document.createElement('div');
-    collectionContainer.className = 'collection-preview';
+  // Reuse the same collection rendering logic from client.js
+  function renderCollection(collectionName, schema) {
+    const container = document.createElement('div');
+    container.className = 'collection';
     
     const title = document.createElement('h2');
     title.textContent = collectionName;
-    collectionContainer.appendChild(title);
+    container.appendChild(title);
 
     const recordsContainer = document.createElement('div');
+    recordsContainer.id = `${collectionName}-records`;
     recordsContainer.className = 'records-container';
 
     // Subscribe to collection updates
     room.collection(collectionName).subscribe(records => {
-      recordsContainer.innerHTML = records.length === 0 
-        ? '<p>No records found</p>'
-        : records.map(record => `
-          <div class="record">
-            ${Object.entries(record)
-              .filter(([key]) => key !== 'id')
-              .map(([key, value]) => `
-                <div><strong>${key}:</strong> ${JSON.stringify(value)}</div>
-              `).join('')}
-          </div>
-        `).join('');
+      recordsContainer.innerHTML = '';
+      
+      if (records.length === 0) {
+        recordsContainer.innerHTML = '<p>No records found</p>';
+        return;
+      }
+
+      records.forEach(record => {
+        const recordDiv = document.createElement('div');
+        recordDiv.className = 'record';
+        
+        // Display fields based on schema
+        Object.keys(schema[collectionName].fields).forEach(field => {
+          const value = record[field];
+          if (value !== undefined) {
+            recordDiv.innerHTML += `<div><strong>${field}:</strong> ${JSON.stringify(value)}</div>`;
+          }
+        });
+        
+        recordsContainer.appendChild(recordDiv);
+      });
     });
 
-    collectionContainer.appendChild(recordsContainer);
-    previewContainer.appendChild(collectionContainer);
+    container.appendChild(recordsContainer);
+    return container;
+  }
+
+  // Render each published collection
+  Object.keys(publishedModels).forEach(collectionName => {
+    previewContainer.appendChild(renderCollection(collectionName, publishedModels));
   });
 
-  // Create modal with preview
+  // If no published models exist, show a message
+  if (Object.keys(publishedModels).length === 0) {
+    previewContainer.innerHTML += '<p>No published models available for preview.</p>';
+  }
+
+  // Create and show the modal
   const modal = createModal('Client Preview', previewContainer);
   document.body.appendChild(modal);
 }
 
-// Update CSS styles
+// Add these additional CSS styles for the preview
 document.head.appendChild(document.createElement('style')).textContent = `
   .client-preview {
     padding: 20px;
@@ -949,38 +975,49 @@ document.head.appendChild(document.createElement('style')).textContent = `
     border-radius: 8px;
     max-height: 70vh;
     overflow-y: auto;
+    min-width: 600px;
   }
 
-  .collection-preview {
+  .client-preview h1 {
+    margin-top: 0;
+    color: #2c3e50;
+    font-size: 1.8em;
+    margin-bottom: 30px;
+  }
+
+  .client-preview .collection {
     background: white;
-    padding: 15px;
+    padding: 20px;
     margin-bottom: 20px;
     border-radius: 6px;
     box-shadow: 0 1px 3px rgba(0,0,0,0.1);
   }
 
-  .collection-preview h2 {
+  .client-preview .collection h2 {
     margin-top: 0;
     color: #2c3e50;
     font-size: 1.5em;
+    margin-bottom: 20px;
   }
 
-  .records-container {
+  .client-preview .records-container {
     display: grid;
     gap: 10px;
   }
 
-  .action-buttons {
-    display: flex;
-    gap: 10px;
+  .client-preview .record {
+    background: #f8f9fa;
+    padding: 15px;
+    border-radius: 6px;
+    margin: 0;
   }
 
-  #previewClientBtn {
-    background: #6c757d;
+  .client-preview .record strong {
+    color: #2c3e50;
   }
 
-  #previewClientBtn:hover {
-    background: #5a6268;
+  .modal-content {
+    max-width: 800px;
   }
 `;
 
