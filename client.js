@@ -4,6 +4,16 @@ const room = new WebsimSocket();
 // Schema definition will be fetched from server
 let schema = {};
 
+function createLoadingIndicator() {
+  const loading = document.createElement('div');
+  loading.className = 'loading';
+  loading.innerHTML = `
+    <div class="loading-spinner"></div>
+    <span>Loading...</span>
+  `;
+  return loading;
+}
+
 // Fetch schema from server mode
 room.onmessage = (event) => {
   const { type, data } = event.data;
@@ -26,11 +36,19 @@ function renderCollection(collectionName, schema) {
 
   const recordsContainer = document.createElement('div');
   recordsContainer.id = `${collectionName}-records`;
+  const loadingIndicator = createLoadingIndicator();
+  recordsContainer.appendChild(loadingIndicator);
   container.appendChild(recordsContainer);
 
   // Subscribe to collection updates
   room.collection(collectionName).subscribe(records => {
     recordsContainer.innerHTML = '';
+    
+    if (records.length === 0) {
+      recordsContainer.innerHTML = '<p>No records found</p>';
+      return;
+    }
+
     records.forEach(record => {
       const recordDiv = document.createElement('div');
       recordDiv.className = 'record';
@@ -54,8 +72,17 @@ function renderApp() {
   const app = document.getElementById('app');
   app.innerHTML = '<h1>Client Mode - Read Only</h1>';
   
+  if (Object.keys(schema).length === 0) {
+    const loadingIndicator = createLoadingIndicator();
+    app.appendChild(loadingIndicator);
+    return;
+  }
+  
   // Render each collection defined in schema
   Object.keys(schema).forEach(collectionName => {
     app.appendChild(renderCollection(collectionName, schema));
   });
 }
+
+// Initial render with loading state
+renderApp();
