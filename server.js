@@ -398,7 +398,7 @@ function renderModels(container) {
     </div>
     <div class="model-list">
       ${Object.entries(dynamicModels).map(([name, model]) => `
-        <div class="model-card">
+        <div class="model-card" data-model="${name}">
           <h3>${name}</h3>
           <p>${model.description || ''}</p>
           <div class="model-stats">
@@ -406,58 +406,65 @@ function renderModels(container) {
             <small>${modelStats[name]?.recordCount || 0} records</small>
           </div>
           <div class="actions">
-            <button onclick="editModel('${name}')" class="edit-btn">Edit</button>
-            <button onclick="deleteModel('${name}')" class="danger delete-btn">Delete</button>
+            <button class="edit-btn">Edit</button>
+            <button class="delete-btn danger">Delete</button>
           </div>
         </div>
       `).join('')}
     </div>
   `;
 
+  // Add event listeners using delegation
+  const modelList = container.querySelector('.model-list');
+  modelList.addEventListener('click', async (e) => {
+    const modelCard = e.target.closest('.model-card');
+    if (!modelCard) return;
+    
+    const modelName = modelCard.dataset.model;
+    
+    if (e.target.classList.contains('edit-btn')) {
+      const model = await room.collection('models').filter({ name: modelName }).getList();
+      if (model.length) {
+        document.body.appendChild(createModal('Edit Model', createModelEditor(model[0])));
+      }
+    } else if (e.target.classList.contains('delete-btn')) {
+      if (confirm(`Are you sure you want to delete the model "${modelName}"?`)) {
+        try {
+          // Find the model document first
+          const models = await room.collection('models').filter({ name: modelName }).getList();
+          if (models.length) {
+            // Delete the model document
+            await room.collection('models').delete(models[0].id);
+            
+            // Remove from dynamic models
+            delete dynamicModels[modelName];
+            delete modelStats[modelName];
+            
+            // Reinitialize schema system
+            await initializeSchemaSystem();
+            
+            // Show success message
+            showToast('Model deleted successfully', 'success');
+            
+            // Re-render the models view
+            const content = document.querySelector('.main-content');
+            if (content) {
+              renderModels(content);
+            }
+          } else {
+            showToast('Model not found', 'error');
+          }
+        } catch (err) {
+          showToast(`Error: ${err.message}`, 'error');
+        }
+      }
+    }
+  });
+
   // Add event listener for new model button
   container.querySelector('#newModelBtn').addEventListener('click', () => {
     document.body.appendChild(createModal('Create Model', createModelEditor()));
   });
-}
-
-async function editModel(modelName) {
-  const model = await room.collection('models').filter({ name: modelName }).getList();
-  if (model.length) {
-    document.body.appendChild(createModal('Edit Model', createModelEditor(model[0])));
-  }
-}
-
-async function deleteModel(modelName) {
-  if (confirm(`Are you sure you want to delete the model "${modelName}"?`)) {
-    try {
-      // Find the model document first
-      const models = await room.collection('models').filter({ name: modelName }).getList();
-      if (models.length) {
-        // Delete the model document
-        await room.collection('models').delete(models[0].id);
-        
-        // Remove from dynamic models
-        delete dynamicModels[modelName];
-        delete modelStats[modelName];
-        
-        // Reinitialize schema system
-        await initializeSchemaSystem();
-        
-        // Show success message
-        showToast('Model deleted successfully', 'success');
-        
-        // Re-render the models view
-        const content = document.querySelector('.main-content');
-        if (content) {
-          renderModels(content);
-        }
-      } else {
-        showToast('Model not found', 'error');
-      }
-    } catch (err) {
-      showToast(`Error: ${err.message}`, 'error');
-    }
-  }
 }
 
 function renderRecords(container) {
