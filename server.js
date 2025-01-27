@@ -99,13 +99,15 @@ function createFieldEditor(existingFields = {}) {
   
   const addFieldBtn = document.createElement('button');
   addFieldBtn.textContent = '+ Add Field';
+  addFieldBtn.type = 'button'; // Set type to button to prevent form submission
   
   const fieldsList = document.createElement('div');
   fieldsList.className = 'fields-list';
   
   const fields = new Map(Object.entries(existingFields));
   
-  addFieldBtn.onclick = () => {
+  addFieldBtn.onclick = (e) => {
+    e.preventDefault(); // Prevent any potential form submission
     const fieldRow = document.createElement('div');
     fieldRow.className = 'field-row';
     
@@ -128,7 +130,9 @@ function createFieldEditor(existingFields = {}) {
     
     const removeBtn = document.createElement('button');
     removeBtn.textContent = '×';
-    removeBtn.onclick = () => {
+    removeBtn.type = 'button'; // Set type to button to prevent form submission
+    removeBtn.onclick = (e) => {
+      e.preventDefault(); // Prevent any potential form submission
       fieldRow.remove();
       fields.delete(nameInput.value);
     };
@@ -166,13 +170,15 @@ function createRelationshipEditor(existingRelationships = {}) {
   
   const addRelationBtn = document.createElement('button');
   addRelationBtn.textContent = '+ Add Relationship';
+  addRelationBtn.type = 'button'; // Set type to button to prevent form submission
   
   const relationshipsList = document.createElement('div');
   relationshipsList.className = 'relationships-list';
   
   const relationships = new Map(Object.entries(existingRelationships));
   
-  addRelationBtn.onclick = () => {
+  addRelationBtn.onclick = (e) => {
+    e.preventDefault(); // Prevent any potential form submission
     const relationRow = document.createElement('div');
     relationRow.className = 'relation-row';
     
@@ -192,7 +198,9 @@ function createRelationshipEditor(existingRelationships = {}) {
     
     const removeBtn = document.createElement('button');
     removeBtn.textContent = '×';
-    removeBtn.onclick = () => {
+    removeBtn.type = 'button'; // Set type to button to prevent form submission
+    removeBtn.onclick = (e) => {
+      e.preventDefault(); // Prevent any potential form submission
       relationRow.remove();
       relationships.delete(nameInput.value);
     };
