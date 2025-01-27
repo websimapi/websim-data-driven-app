@@ -162,11 +162,31 @@ async function saveModel(modelData, existingModel = null) {
           await room.collection(modelData.name).create(data);
         }
         
-        // Clear the draft data
+        // Clear the draft data and remove from draftModels
         localStorage.removeItem(storageKey);
+        delete draftModels[modelData.name];
+        saveDraftModels(draftModels);
       }
     } else {
-      // Save to draft models
+      // If it's an update to an existing draft
+      if (existingModel) {
+        const oldName = existingModel.name;
+        // If name changed, we need to handle draft data transfer
+        if (oldName !== modelData.name) {
+          const oldStorageKey = `model_data_${oldName}`;
+          const newStorageKey = `model_data_${modelData.name}`;
+          // Transfer any existing draft data to new key
+          const draftData = JSON.parse(localStorage.getItem(oldStorageKey) || '[]');
+          if (draftData.length > 0) {
+            localStorage.setItem(newStorageKey, JSON.stringify(draftData));
+            localStorage.removeItem(oldStorageKey);
+          }
+          // Remove old draft model
+          delete draftModels[oldName];
+        }
+      }
+      
+      // Save/update draft model
       draftModels[modelData.name] = modelData;
       saveDraftModels(draftModels);
     }
@@ -280,40 +300,43 @@ function createFieldEditor(existingFields = {}) {
   
   const addFieldBtn = document.createElement('button');
   addFieldBtn.textContent = '+ Add Field';
-  addFieldBtn.type = 'button'; // Set type to button to prevent form submission
+  addFieldBtn.type = 'button';
   
   const fieldsList = document.createElement('div');
   fieldsList.className = 'fields-list';
   
   const fields = new Map(Object.entries(existingFields));
   
-  addFieldBtn.onclick = (e) => {
-    e.preventDefault(); // Prevent any potential form submission
+  // Function to add a new field row
+  const addFieldRow = (name = '', config = { type: 'string', required: false }) => {
     const fieldRow = document.createElement('div');
     fieldRow.className = 'field-row';
     
     const nameInput = document.createElement('input');
     nameInput.placeholder = 'Field name';
+    nameInput.value = name;
     
     const typeSelect = document.createElement('select');
     ['string', 'number', 'boolean', 'json', 'date'].forEach(type => {
       const option = document.createElement('option');
       option.value = type;
       option.textContent = type;
+      option.selected = type === config.type;
       typeSelect.appendChild(option);
     });
     
     const requiredCheck = document.createElement('input');
     requiredCheck.type = 'checkbox';
+    requiredCheck.checked = config.required;
     const requiredLabel = document.createElement('label');
     requiredLabel.textContent = 'Required';
     requiredLabel.appendChild(requiredCheck);
     
     const removeBtn = document.createElement('button');
     removeBtn.textContent = '×';
-    removeBtn.type = 'button'; // Set type to button to prevent form submission
+    removeBtn.type = 'button';
     removeBtn.onclick = (e) => {
-      e.preventDefault(); // Prevent any potential form submission
+      e.preventDefault();
       fieldRow.remove();
       fields.delete(nameInput.value);
     };
@@ -324,21 +347,35 @@ function createFieldEditor(existingFields = {}) {
     fieldRow.appendChild(removeBtn);
     
     const updateField = () => {
+      const oldName = nameInput.dataset.oldName;
+      if (oldName && oldName !== nameInput.value) {
+        fields.delete(oldName);
+      }
       fields.set(nameInput.value, {
         type: typeSelect.value,
         required: requiredCheck.checked
       });
+      nameInput.dataset.oldName = nameInput.value;
     };
     
+    nameInput.dataset.oldName = name;
     nameInput.onchange = updateField;
     typeSelect.onchange = updateField;
     requiredCheck.onchange = updateField;
     
     fieldsList.appendChild(fieldRow);
+    updateField();
   };
+  
+  addFieldBtn.onclick = () => addFieldRow();
   
   container.appendChild(addFieldBtn);
   container.appendChild(fieldsList);
+  
+  // Add existing fields
+  Object.entries(existingFields).forEach(([name, config]) => {
+    addFieldRow(name, config);
+  });
   
   container.getFields = () => Object.fromEntries(fields);
   
@@ -413,7 +450,7 @@ function createRelationshipEditor(existingRelationships = {}) {
   return container;
 }
 
-// Modified model list rendering to remove edit/delete buttons and add data management
+// Modified model list rendering with edit button for drafts
 function renderModels(container) {
   container.innerHTML = `
     <div class="action-bar">
@@ -435,6 +472,7 @@ function renderModels(container) {
           </div>
           ${!model.published ? `
             <div class="actions">
+              <button class="edit-draft-btn">Edit Draft</button>
               <button class="manage-data-btn">Manage Data</button>
               <button class="publish-btn">Publish</button>
             </div>
@@ -458,10 +496,11 @@ function renderModels(container) {
     const modelName = modelCard.dataset.model;
     const model = dynamicModels[modelName];
 
-    if (e.target.classList.contains('manage-data-btn') && !model.published) {
+    if (e.target.classList.contains('edit-draft-btn') && !model.published) {
+      document.body.appendChild(createModal('Edit Draft Model', createModelEditor(model)));
+    } else if (e.target.classList.contains('manage-data-btn') && !model.published) {
       document.body.appendChild(createModal('Manage Model Data', createDataManager(modelName)));
     } else if (e.target.classList.contains('publish-btn') && !model.published) {
-      // Show confirmation dialog before publishing
       if (confirm(`Are you sure you want to publish the "${modelName}" model? This will make it available to all clients and transfer any draft data to the live database.`)) {
         const publishedModel = {
           ...model,
