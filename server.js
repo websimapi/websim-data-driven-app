@@ -77,39 +77,38 @@ async function initializeSchemaSystem() {
   dynamicModels = {};
   modelStats = {};
   
-  // Combine published models and draft models
+  // First add published models from database
   for (const model of publishedModels) {
     dynamicModels[model.name] = {
       ...model,
       published: true
     };
+
+    // Calculate stats for published models
+    const records = await room.collection(model.name).getList();
+    modelStats[model.name] = {
+      recordCount: records.length,
+      lastUpdated: records.length ? new Date(Math.max(...records.map(r => new Date(r.created_at)))) : null
+    };
   }
 
-  // Add draft models
+  // Then add draft models from localStorage
   Object.entries(draftModels).forEach(([name, model]) => {
-    if (!dynamicModels[name]) {
+    if (!dynamicModels[name]) {  // Only add if not already published
       dynamicModels[name] = {
         ...model,
         published: false
       };
+      
+      // Get stats from localStorage for draft models
+      const storageKey = `model_data_${name}`;
+      const draftData = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      modelStats[name] = {
+        recordCount: draftData.length,
+        lastUpdated: draftData.length ? new Date(Math.max(...draftData.map(r => new Date(r.created_at)))) : null
+      };
     }
   });
-  
-  // Calculate stats for all models
-  for (const [name, model] of Object.entries(dynamicModels)) {
-    if (model.published) {
-      const records = await room.collection(name).getList();
-      modelStats[name] = {
-        recordCount: records.length,
-        lastUpdated: records.length ? new Date(Math.max(...records.map(r => new Date(r.created_at)))) : null
-      };
-    } else {
-      modelStats[name] = {
-        recordCount: 0,
-        lastUpdated: null
-      };
-    }
-  }
   
   broadcastSchema();
 }
@@ -418,70 +417,34 @@ function createRelationshipEditor(existingRelationships = {}) {
   return container;
 }
 
-// Modified model list rendering to show both draft and published models
+// Modified model list rendering to remove edit/delete buttons and add data management
 function renderModels(container) {
   container.innerHTML = `
     <div class="action-bar">
       <h1>Data Models</h1>
       <button id="newModelBtn">+ New Model</button>
     </div>
-    <div class="model-filters">
-      <button class="filter-btn active" data-filter="all">All Models</button>
-      <button class="filter-btn" data-filter="draft">Draft Models</button>
-      <button class="filter-btn" data-filter="published">Published Models</button>
-    </div>
     <div class="model-list">
       ${Object.entries(dynamicModels).map(([name, model]) => `
-        <div class="model-card ${model.published ? 'published' : 'draft'}" data-model="${name}" data-type="${model.published ? 'published' : 'draft'}">
-          <div class="model-status">
-            ${model.published ? `
-              <span class="status-badge published">Published</span>
-              <span class="database-indicator">Database</span>
-            ` : `
-              <span class="status-badge draft">Draft</span>
-              <span class="storage-indicator">Local Storage</span>
-            `}
-          </div>
+        <div class="model-card ${model.published ? 'published' : 'draft'}" data-model="${name}">
+          <div class="model-status">${model.published ? 'Published' : 'Draft'}</div>
           <h3>${name}</h3>
           <p>${model.description || ''}</p>
           <div class="model-stats">
             <small>${Object.keys(model.fields).length} fields</small> ·
             <small>${modelStats[name]?.recordCount || 0} records</small>
-            ${model.published ? `
-              <small>· Last Updated: ${modelStats[name]?.lastUpdated ? new Date(modelStats[name].lastUpdated).toLocaleDateString() : 'Never'}</small>
-            ` : ''}
           </div>
-          ${!model.published ? `
-            <div class="actions">
-              <button class="manage-data-btn">Manage Data</button>
-              <button class="publish-btn">Publish</button>
-            </div>
-          ` : ''}
+          <div class="actions">
+            <button class="manage-data-btn">Manage Data</button>
+            ${!model.published ? `<button class="publish-btn">Publish</button>` : ''}
+          </div>
         </div>
       `).join('')}
     </div>
   `;
 
-  // Add filter functionality
-  const modelList = container.querySelector('.model-list');
-  container.querySelector('.model-filters').addEventListener('click', (e) => {
-    if (!e.target.classList.contains('filter-btn')) return;
-    
-    // Update active filter button
-    container.querySelectorAll('.filter-btn').forEach(btn => btn.classList.remove('active'));
-    e.target.classList.add('active');
-    
-    const filter = e.target.dataset.filter;
-    container.querySelectorAll('.model-card').forEach(card => {
-      if (filter === 'all') {
-        card.style.display = '';
-      } else {
-        card.style.display = card.dataset.type === filter ? '' : 'none';
-      }
-    });
-  });
-
   // Add event listeners using delegation
+  const modelList = container.querySelector('.model-list');
   modelList.addEventListener('click', async (e) => {
     const modelCard = e.target.closest('.model-card');
     if (!modelCard) return;
@@ -489,10 +452,9 @@ function renderModels(container) {
     const modelName = modelCard.dataset.model;
     const model = dynamicModels[modelName];
 
-    if (e.target.classList.contains('manage-data-btn') && !model.published) {
-      document.body.appendChild(createModal('Manage Model Data', createDataManager(modelName)));
+    if (e.target.classList.contains('manage-data-btn')) {
+      document.body.appendChild(createModal('Manage Model Data', createDataManager(modelName, model.published)));
     } else if (e.target.classList.contains('publish-btn') && !model.published) {
-      // Show confirmation dialog before publishing
       if (confirm(`Are you sure you want to publish the "${modelName}" model? This will make it available to all clients and transfer any draft data to the live database.`)) {
         const publishedModel = {
           ...model,
@@ -510,27 +472,13 @@ function renderModels(container) {
   });
 }
 
-// Add new function to manage unpublished model data
-function createDataManager(modelName) {
+// Modified createDataManager to handle both draft and published data
+function createDataManager(modelName, isPublished) {
   const container = document.createElement('div');
   container.className = 'data-manager';
 
   const model = dynamicModels[modelName];
-  if (!model || model.published) return container;
-
-  // Get data from localStorage
-  const storageKey = `model_data_${modelName}`;
-  let modelData = JSON.parse(localStorage.getItem(storageKey) || '[]');
-
-  function saveModelData() {
-    localStorage.setItem(storageKey, JSON.stringify(modelData));
-    // Broadcast changes to other admins
-    room.send({
-      type: 'model_data_update',
-      modelName,
-      data: modelData
-    });
-  }
+  if (!model) return container;
 
   // Create form for new entries
   const form = document.createElement('form');
@@ -553,21 +501,40 @@ function createDataManager(modelName) {
     <button type="submit">Add Entry</button>
   `;
 
-  form.onsubmit = (e) => {
+  form.onsubmit = async (e) => {
     e.preventDefault();
     const formData = new FormData(e.target);
-    
     const data = Object.fromEntries(formData.entries());
     
-    // Add timestamp
-    data.created_at = new Date().toISOString();
-    data.id = Date.now().toString();
-    
-    modelData.push(data);
-    saveModelData();
-    renderDataTable();
-    form.reset();
-    showToast('Entry added successfully', 'success');
+    try {
+      if (isPublished) {
+        // If published, save to database
+        await room.collection(modelName).create(data);
+      } else {
+        // If draft, save to localStorage
+        const storageKey = `model_data_${modelName}`;
+        const existingData = JSON.parse(localStorage.getItem(storageKey) || '[]');
+        const newEntry = {
+          ...data,
+          id: Date.now().toString(),
+          created_at: new Date().toISOString()
+        };
+        existingData.push(newEntry);
+        localStorage.setItem(storageKey, JSON.stringify(existingData));
+        // Broadcast changes to other admins
+        room.send({
+          type: 'model_data_update',
+          modelName,
+          data: existingData
+        });
+      }
+      
+      form.reset();
+      renderDataTable();
+      showToast('Entry added successfully', 'success');
+    } catch (err) {
+      showToast(`Error: ${err.message}`, 'error');
+    }
   };
 
   // Create table for existing entries
@@ -575,9 +542,23 @@ function createDataManager(modelName) {
   dataTable.className = 'data-table';
 
   function renderDataTable() {
+    if (isPublished) {
+      // If published, subscribe to database updates
+      room.collection(modelName).subscribe(records => {
+        updateTableContent(records);
+      });
+    } else {
+      // If draft, get data from localStorage
+      const storageKey = `model_data_${modelName}`;
+      const records = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      updateTableContent(records);
+    }
+  }
+
+  function updateTableContent(records) {
     dataTable.innerHTML = `
       <h3>Existing Entries</h3>
-      ${modelData.length === 0 ? '<p>No entries yet</p>' : `
+      ${records.length === 0 ? '<p>No entries yet</p>' : `
         <table>
           <thead>
             <tr>
@@ -588,13 +569,13 @@ function createDataManager(modelName) {
             </tr>
           </thead>
           <tbody>
-            ${modelData.map(entry => `
+            ${records.map(entry => `
               <tr>
                 ${Object.keys(model.fields).map(field => `
                   <td>${entry[field] || ''}</td>
                 `).join('')}
                 <td>
-                  <button type="button" class="delete-entry" data-id="${entry.id}">Delete</button>
+                  ${!isPublished ? `<button type="button" class="delete-entry" data-id="${entry.id}">Delete</button>` : ''}
                 </td>
               </tr>
             `).join('')}
@@ -603,28 +584,30 @@ function createDataManager(modelName) {
       `}
     `;
 
-    // Add event listeners for delete buttons
-    dataTable.querySelectorAll('.delete-entry').forEach(button => {
-      button.onclick = () => {
-        const id = button.dataset.id;
-        modelData = modelData.filter(entry => entry.id !== id);
-        saveModelData();
-        renderDataTable();
-        showToast('Entry deleted successfully', 'success');
-      };
-    });
+    if (!isPublished) {
+      // Add event listeners for delete buttons (only for draft data)
+      dataTable.querySelectorAll('.delete-entry').forEach(button => {
+        button.onclick = () => {
+          const id = button.dataset.id;
+          const storageKey = `model_data_${modelName}`;
+          const records = JSON.parse(localStorage.getItem(storageKey) || '[]');
+          const updatedRecords = records.filter(entry => entry.id !== id);
+          localStorage.setItem(storageKey, JSON.stringify(updatedRecords));
+          // Broadcast changes to other admins
+          room.send({
+            type: 'model_data_update',
+            modelName,
+            data: updatedRecords
+          });
+          renderDataTable();
+          showToast('Entry deleted successfully', 'success');
+        };
+      });
+    }
   }
 
   // Initial render
   renderDataTable();
-
-  // Subscribe to data updates from other admins
-  room.onmessage = (event) => {
-    if (event.data.type === 'model_data_update' && event.data.modelName === modelName) {
-      modelData = event.data.data;
-      renderDataTable();
-    }
-  };
 
   container.appendChild(form);
   container.appendChild(dataTable);
