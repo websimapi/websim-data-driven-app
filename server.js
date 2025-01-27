@@ -428,13 +428,12 @@ function renderModels(container) {
         document.body.appendChild(createModal('Edit Model', createModelEditor(models[0])));
       }
     } else if (e.target.classList.contains('delete-btn')) {
-      if (confirm(`Are you sure you want to delete the model "${modelName}" and all its records?`)) {
+      if (confirm(`Are you sure you want to delete the model "${modelName}"?`)) {
         try {
-          // Find the model document
+          // Find and delete the model document
           const models = await room.collection('models').filter({ name: modelName }).getList();
-          if (models.length) {
+          if (models.length > 0) {
             const modelDoc = models[0];
-            
             // Delete the model document
             await room.collection('models').delete(modelDoc.id);
             
@@ -447,7 +446,7 @@ function renderModels(container) {
             
             showToast('Model deleted successfully', 'success');
             
-            // Re-render the models view
+            // Re-render models view
             renderModels(container);
           } else {
             showToast('Model not found', 'error');
@@ -663,19 +662,10 @@ async function editRecord(modelName, recordId) {
 async function deleteRecord(modelName, recordId) {
   if (confirm(`Are you sure you want to delete this record?`)) {
     try {
-      // First verify the record exists
-      const record = await room.collection(modelName).get(recordId);
-      if (!record) {
-        showToast('Record not found', 'error');
-        return;
-      }
-      
-      // Attempt to delete the record
       await room.collection(modelName).delete(recordId);
       showToast('Record deleted successfully', 'success');
     } catch (err) {
-      showToast(`Error deleting record: ${err.message}`, 'error');
-      console.error('Delete error:', err);
+      showToast(`Error: ${err.message}`, 'error');
     }
   }
 }
