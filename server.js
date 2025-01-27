@@ -1,36 +1,79 @@
-// Server mode - Advanced schema and data management system
+// Server mode - Enhanced Admin Panel with improved UI and functionality
 const room = new WebsimSocket();
 
-// Enhanced schema system with relationships and validation
+// Enhanced schema system
 const schema = {
   models: {
     fields: {
       name: { type: 'string', required: true },
       description: { type: 'string', required: true },
       fields: { type: 'json', required: true },
-      relationships: { type: 'json', required: false }
+      relationships: { type: 'json', required: false },
+      timestamps: { type: 'boolean', required: false, default: true },
+      softDelete: { type: 'boolean', required: false, default: false }
     }
   }
 };
 
-// Store dynamic models
+// Store for dynamic models and stats
 let dynamicModels = {};
+let modelStats = {};
 
-// Schema management functions
+// Toast notification system
+function showToast(message, type = 'info') {
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  toast.innerHTML = `
+    <span>${message}</span>
+    <button onclick="this.parentElement.remove()">×</button>
+  `;
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 3000);
+}
+
+// Modal system
+function createModal(title, content) {
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.innerHTML = `
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>${title}</h2>
+        <button class="close-button" onclick="this.closest('.modal').remove()">×</button>
+      </div>
+      <div class="modal-body"></div>
+    </div>
+  `;
+  modal.querySelector('.modal-body').appendChild(content);
+  return modal;
+}
+
+// Schema management
 async function initializeSchemaSystem() {
   const models = await room.collection('models').getList();
   dynamicModels = {};
+  modelStats = {};
   
-  models.forEach(model => {
+  for (const model of models) {
     dynamicModels[model.name] = {
       fields: model.fields,
-      relationships: model.relationships || {}
+      relationships: model.relationships || {},
+      timestamps: model.timestamps !== false,
+      softDelete: model.softDelete || false
     };
-  });
+    
+    // Calculate stats
+    const records = await room.collection(model.name).getList();
+    modelStats[model.name] = {
+      recordCount: records.length,
+      lastUpdated: records.length ? new Date(Math.max(...records.map(r => new Date(r.created_at)))) : null
+    };
+  }
   
   broadcastSchema();
 }
 
+// Broadcast schema to clients
 function broadcastSchema() {
   room.send({
     type: 'schema',
@@ -38,7 +81,7 @@ function broadcastSchema() {
   });
 }
 
-// Handle schema requests and updates
+// Message handling
 room.onmessage = (event) => {
   const { type } = event.data;
   if (type === 'getSchema') {
@@ -50,7 +93,7 @@ room.onmessage = (event) => {
 };
 
 // UI Components
-function createFieldEditor() {
+function createFieldEditor(existingFields = {}) {
   const container = document.createElement('div');
   container.className = 'field-editor';
   
@@ -60,7 +103,7 @@ function createFieldEditor() {
   const fieldsList = document.createElement('div');
   fieldsList.className = 'fields-list';
   
-  const fields = new Map();
+  const fields = new Map(Object.entries(existingFields));
   
   addFieldBtn.onclick = () => {
     const fieldRow = document.createElement('div');
@@ -117,7 +160,7 @@ function createFieldEditor() {
   return container;
 }
 
-function createRelationshipEditor() {
+function createRelationshipEditor(existingRelationships = {}) {
   const container = document.createElement('div');
   container.className = 'relationship-editor';
   
@@ -127,7 +170,7 @@ function createRelationshipEditor() {
   const relationshipsList = document.createElement('div');
   relationshipsList.className = 'relationships-list';
   
-  const relationships = new Map();
+  const relationships = new Map(Object.entries(existingRelationships));
   
   addRelationBtn.onclick = () => {
     const relationRow = document.createElement('div');
@@ -181,25 +224,44 @@ function createRelationshipEditor() {
   return container;
 }
 
-function createModelBuilder() {
+function createModelEditor(existingModel = null) {
   const container = document.createElement('div');
-  container.className = 'model-builder';
+  container.className = 'model-editor';
   
   const form = document.createElement('form');
   form.innerHTML = `
-    <h3>Create New Model</h3>
-    <input name="name" placeholder="Model name" required>
-    <input name="description" placeholder="Model description" required>
+    <div class="form-group">
+      <label>Model Name</label>
+      <input name="name" required value="${existingModel?.name || ''}">
+    </div>
+    <div class="form-group">
+      <label>Description</label>
+      <textarea name="description" required>${existingModel?.description || ''}</textarea>
+    </div>
+    <div class="form-group">
+      <label>Options</label>
+      <div class="checkbox-group">
+        <label>
+          <input type="checkbox" name="timestamps" ${existingModel?.timestamps !== false ? 'checked' : ''}>
+          Enable Timestamps
+        </label>
+        <label>
+          <input type="checkbox" name="softDelete" ${existingModel?.softDelete ? 'checked' : ''}>
+          Enable Soft Delete
+        </label>
+      </div>
+    </div>
   `;
   
-  const fieldEditor = createFieldEditor();
-  const relationshipEditor = createRelationshipEditor();
+  const fieldEditor = createFieldEditor(existingModel?.fields);
+  const relationshipEditor = createRelationshipEditor(existingModel?.relationships);
   
   form.appendChild(fieldEditor);
   form.appendChild(relationshipEditor);
   
   const submitBtn = document.createElement('button');
-  submitBtn.textContent = 'Create Model';
+  submitBtn.textContent = existingModel ? 'Update Model' : 'Create Model';
+  submitBtn.type = 'submit';
   form.appendChild(submitBtn);
   
   form.onsubmit = async (e) => {
@@ -210,15 +272,22 @@ function createModelBuilder() {
       name: formData.get('name'),
       description: formData.get('description'),
       fields: fieldEditor.getFields(),
-      relationships: relationshipEditor.getRelationships()
+      relationships: relationshipEditor.getRelationships(),
+      timestamps: formData.get('timestamps') === 'on',
+      softDelete: formData.get('softDelete') === 'on'
     };
     
     try {
-      await room.collection('models').create(modelData);
+      if (existingModel) {
+        await room.collection('models').update(existingModel.id, modelData);
+      } else {
+        await room.collection('models').create(modelData);
+      }
       await initializeSchemaSystem();
-      form.reset();
+      showToast(`Model ${existingModel ? 'updated' : 'created'} successfully`, 'success');
+      form.closest('.modal')?.remove();
     } catch (err) {
-      console.error('Error creating model:', err);
+      showToast(`Error: ${err.message}`, 'error');
     }
   };
   
@@ -226,19 +295,221 @@ function createModelBuilder() {
   return container;
 }
 
-function renderDynamicModel(modelName, modelSchema) {
+// Enhanced Admin UI
+function createAdminPanel() {
   const container = document.createElement('div');
-  container.className = 'dynamic-model';
+  container.className = 'admin-panel';
   
-  const title = document.createElement('h2');
-  title.textContent = modelName;
-  container.appendChild(title);
+  // Sidebar
+  const sidebar = document.createElement('div');
+  sidebar.className = 'sidebar';
+  sidebar.innerHTML = `
+    <h2>Admin Panel</h2>
+    <ul class="sidebar-menu">
+      <li><a href="#dashboard" class="active">Dashboard</a></li>
+      <li><a href="#models">Data Models</a></li>
+      <li><a href="#records">Records</a></li>
+      <li><a href="#settings">Settings</a></li>
+    </ul>
+  `;
   
-  // Create form for the model
+  // Main content
+  const content = document.createElement('div');
+  content.className = 'main-content';
+  
+  // Initial view
+  renderDashboard(content);
+  
+  // Navigation
+  sidebar.querySelectorAll('a').forEach(link => {
+    link.onclick = (e) => {
+      e.preventDefault();
+      sidebar.querySelectorAll('a').forEach(a => a.classList.remove('active'));
+      link.classList.add('active');
+      
+      switch (link.getAttribute('href')) {
+        case '#dashboard':
+          renderDashboard(content);
+          break;
+        case '#models':
+          renderModels(content);
+          break;
+        case '#records':
+          renderRecords(content);
+          break;
+        case '#settings':
+          renderSettings(content);
+          break;
+      }
+    };
+  });
+  
+  container.appendChild(sidebar);
+  container.appendChild(content);
+  return container;
+}
+
+function renderDashboard(container) {
+  container.innerHTML = `
+    <h1>Dashboard</h1>
+    <div class="stats-grid">
+      <div class="stat-card">
+        <h3>Total Models</h3>
+        <div class="value">${Object.keys(dynamicModels).length}</div>
+      </div>
+      <div class="stat-card">
+        <h3>Total Records</h3>
+        <div class="value">${Object.values(modelStats).reduce((sum, stat) => sum + stat.recordCount, 0)}</div>
+      </div>
+      <div class="stat-card">
+        <h3>Active Users</h3>
+        <div class="value">${Object.keys(room.party.peers).length}</div>
+      </div>
+    </div>
+    
+    <h2>Recent Activity</h2>
+    <div class="recent-activity">
+      ${Object.entries(modelStats)
+        .filter(([, stats]) => stats.lastUpdated)
+        .sort(([, a], [, b]) => b.lastUpdated - a.lastUpdated)
+        .slice(0, 5)
+        .map(([model, stats]) => `
+          <div class="activity-item">
+            <strong>${model}</strong> - Last updated ${stats.lastUpdated.toLocaleString()}
+          </div>
+        `).join('')}
+    </div>
+  `;
+}
+
+function renderModels(container) {
+  container.innerHTML = `
+    <div class="action-bar">
+      <h1>Data Models</h1>
+      <button onclick="document.body.appendChild(createModal('Create Model', createModelEditor()))">
+        + New Model
+      </button>
+    </div>
+    <div class="model-list">
+      ${Object.entries(dynamicModels).map(([name, model]) => `
+        <div class="model-card">
+          <h3>${name}</h3>
+          <p>${model.description || ''}</p>
+          <div class="model-stats">
+            <small>${Object.keys(model.fields).length} fields</small> ·
+            <small>${modelStats[name]?.recordCount || 0} records</small>
+          </div>
+          <div class="actions">
+            <button onclick="editModel('${name}')">Edit</button>
+            <button onclick="deleteModel('${name}')" class="danger">Delete</button>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+async function editModel(modelName) {
+  const model = await room.collection('models').filter({ name: modelName }).getList();
+  if (model.length) {
+    document.body.appendChild(createModal('Edit Model', createModelEditor(model[0])));
+  }
+}
+
+async function deleteModel(modelName) {
+  if (confirm(`Are you sure you want to delete the model "${modelName}"?`)) {
+    try {
+      const model = await room.collection('models').filter({ name: modelName }).getList();
+      if (model.length) {
+        await room.collection('models').delete(model[0].id);
+        await initializeSchemaSystem();
+        showToast('Model deleted successfully', 'success');
+      }
+    } catch (err) {
+      showToast(`Error: ${err.message}`, 'error');
+    }
+  }
+}
+
+function renderRecords(container) {
+  container.innerHTML = `
+    <h1>Records</h1>
+    <div class="tabs">
+      ${Object.keys(dynamicModels).map(name => `
+        <button class="tab" onclick="showModelRecords('${name}')">${name}</button>
+      `).join('')}
+    </div>
+    <div id="records-container"></div>
+  `;
+}
+
+function showModelRecords(modelName) {
+  const container = document.getElementById('records-container');
+  container.innerHTML = '';
+  
+  const model = dynamicModels[modelName];
+  if (!model) return;
+  
+  room.collection(modelName).subscribe(records => {
+    container.innerHTML = `
+      <div class="action-bar">
+        <input type="text" class="search-box" placeholder="Search records...">
+        <button onclick="createRecord('${modelName}')">+ New Record</button>
+      </div>
+      <div class="records-list">
+        ${records.map(record => `
+          <div class="record">
+            ${Object.entries(record)
+              .filter(([key]) => key !== 'id')
+              .map(([key, value]) => `
+                <div><strong>${key}:</strong> ${JSON.stringify(value)}</div>
+              `).join('')}
+            <div class="record-actions">
+              <button onclick="editRecord('${modelName}', '${record.id}')">Edit</button>
+              <button onclick="deleteRecord('${modelName}', '${record.id}')" class="danger">Delete</button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  });
+}
+
+function renderSettings(container) {
+  container.innerHTML = `
+    <h1>Settings</h1>
+    <div class="settings-grid">
+      <div class="setting-card">
+        <h3>Enable Timestamps</h3>
+        <label>
+          <input type="checkbox">
+          Enable timestamps for all models
+        </label>
+      </div>
+      <div class="setting-card">
+        <h3>Enable Soft Delete</h3>
+        <label>
+          <input type="checkbox">
+          Enable soft delete for all models
+        </label>
+      </div>
+    </div>
+  `;
+}
+
+async function createRecord(modelName) {
+  const model = dynamicModels[modelName];
+  if (!model) return;
+  
+  const container = document.createElement('div');
+  container.className = 'record-editor';
+  
   const form = document.createElement('form');
-  form.innerHTML = `<h3>Create ${modelName}</h3>`;
+  form.innerHTML = `
+    <h2>Create Record</h2>
+  `;
   
-  Object.entries(modelSchema.fields).forEach(([fieldName, config]) => {
+  Object.entries(model.fields).forEach(([fieldName, config]) => {
     const input = document.createElement(config.type === 'json' ? 'textarea' : 'input');
     input.name = fieldName;
     input.placeholder = fieldName;
@@ -248,25 +519,6 @@ function renderDynamicModel(modelName, modelSchema) {
     form.appendChild(input);
   });
   
-  // Handle relationships
-  if (modelSchema.relationships) {
-    Object.entries(modelSchema.relationships).forEach(([relationName, config]) => {
-      const relationLabel = document.createElement('label');
-      relationLabel.textContent = `${relationName} (${config.type})`;
-      form.appendChild(relationLabel);
-      
-      const relationSelect = document.createElement('select');
-      relationSelect.name = `relation_${relationName}`;
-      // Populate with related model options
-      room.collection(config.target).subscribe(records => {
-        relationSelect.innerHTML = records.map(record => 
-          `<option value="${record.id}">${record.name || record.id}</option>`
-        ).join('');
-      });
-      form.appendChild(relationSelect);
-    });
-  }
-  
   const submitBtn = document.createElement('button');
   submitBtn.textContent = 'Create';
   form.appendChild(submitBtn);
@@ -274,68 +526,89 @@ function renderDynamicModel(modelName, modelSchema) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     const formData = new FormData(e.target);
+    
     const data = Object.fromEntries(formData.entries());
     
     try {
       await room.collection(modelName).create(data);
       form.reset();
+      showToast(`Record created successfully`, 'success');
+      container.remove();
     } catch (err) {
-      console.error(`Error creating ${modelName}:`, err);
+      showToast(`Error: ${err.message}`, 'error');
     }
   };
   
   container.appendChild(form);
-  
-  // Records display
-  const recordsContainer = document.createElement('div');
-  recordsContainer.className = 'records';
-  
-  room.collection(modelName).subscribe(records => {
-    recordsContainer.innerHTML = '';
-    
-    records.forEach(record => {
-      const recordDiv = document.createElement('div');
-      recordDiv.className = 'record';
-      
-      Object.entries(record).forEach(([key, value]) => {
-        if (key !== 'id') {
-          recordDiv.innerHTML += `<div><strong>${key}:</strong> ${value}</div>`;
-        }
-      });
-      
-      const deleteBtn = document.createElement('button');
-      deleteBtn.textContent = 'Delete';
-      deleteBtn.onclick = () => room.collection(modelName).delete(record.id);
-      recordDiv.appendChild(deleteBtn);
-      
-      recordsContainer.appendChild(recordDiv);
-    });
-  });
-  
-  container.appendChild(recordsContainer);
-  return container;
+  document.body.appendChild(container);
 }
 
-function renderApp() {
-  const app = document.getElementById('app');
-  app.innerHTML = `
-    <h1>Advanced Data Management System</h1>
-    <div id="model-builder"></div>
-    <div id="dynamic-models"></div>
+async function editRecord(modelName, recordId) {
+  const model = dynamicModels[modelName];
+  if (!model) return;
+  
+  const record = await room.collection(modelName).get(recordId);
+  if (!record) return;
+  
+  const container = document.createElement('div');
+  container.className = 'record-editor';
+  
+  const form = document.createElement('form');
+  form.innerHTML = `
+    <h2>Edit Record</h2>
   `;
   
-  app.querySelector('#model-builder').appendChild(createModelBuilder());
-  
-  // Render dynamic models
-  const dynamicModelsContainer = app.querySelector('#dynamic-models');
-  Object.entries(dynamicModels).forEach(([modelName, modelSchema]) => {
-    dynamicModelsContainer.appendChild(renderDynamicModel(modelName, modelSchema));
+  Object.entries(model.fields).forEach(([fieldName, config]) => {
+    const input = document.createElement(config.type === 'json' ? 'textarea' : 'input');
+    input.name = fieldName;
+    input.value = record[fieldName];
+    input.placeholder = fieldName;
+    input.required = config.required;
+    if (config.type === 'number') input.type = 'number';
+    if (config.type === 'date') input.type = 'date';
+    form.appendChild(input);
   });
+  
+  const submitBtn = document.createElement('button');
+  submitBtn.textContent = 'Update';
+  form.appendChild(submitBtn);
+  
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    
+    const data = Object.fromEntries(formData.entries());
+    
+    try {
+      await room.collection(modelName).update(recordId, data);
+      form.reset();
+      showToast(`Record updated successfully`, 'success');
+      container.remove();
+    } catch (err) {
+      showToast(`Error: ${err.message}`, 'error');
+    }
+  };
+  
+  container.appendChild(form);
+  document.body.appendChild(container);
+}
+
+async function deleteRecord(modelName, recordId) {
+  if (confirm(`Are you sure you want to delete this record?`)) {
+    try {
+      await room.collection(modelName).delete(recordId);
+      showToast('Record deleted successfully', 'success');
+    } catch (err) {
+      showToast(`Error: ${err.message}`, 'error');
+    }
+  }
 }
 
 // Initialize
 initializeSchemaSystem().then(() => {
-  renderApp();
+  const app = document.getElementById('app');
+  app.innerHTML = '';
+  app.appendChild(createAdminPanel());
 });
 
 // Subscribe to model changes
