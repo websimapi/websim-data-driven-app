@@ -488,7 +488,7 @@ function createDataManager(modelName) {
   if (!model || model.published) return container;
 
   // Get data from localStorage
-  const storageKey = `model_data_${ModelState}`;
+  const storageKey = `model_data_${model.name}`;
   let modelData = JSON.parse(localStorage.getItem(storageKey) || '[]');
 
   function saveModelData() {
@@ -902,65 +902,67 @@ function showClientPreview() {
   // Add client mode header to match client view
   previewContainer.innerHTML = '<h1>Client Mode - Read Only</h1>';
 
-  // Filter for only published models
-  const publishedModels = Object.entries(dynamicModels)
-    .filter(([, model]) => model.published)
-    .reduce((acc, [name, model]) => {
-      acc[name] = model;
-      return acc;
-    }, {});
-
-  // Reuse the same collection rendering logic from client.js
-  function renderCollection(collectionName, schema) {
-    const container = document.createElement('div');
-    container.className = 'collection';
+  // Only subscribe to published models from the database
+  room.collection('models').filter({ published: true }).subscribe(models => {
+    // Clear existing content
+    const collectionsContainer = previewContainer.querySelector('.collections-container') || 
+      (() => {
+        const container = document.createElement('div');
+        container.className = 'collections-container';
+        previewContainer.appendChild(container);
+        return container;
+      })();
     
-    const title = document.createElement('h2');
-    title.textContent = collectionName;
-    container.appendChild(title);
+    collectionsContainer.innerHTML = '';
 
-    const recordsContainer = document.createElement('div');
-    recordsContainer.id = `${collectionName}-records`;
-    recordsContainer.className = 'records-container';
+    // No published models message
+    if (!models.length) {
+      collectionsContainer.innerHTML = '<p>No published models available for preview.</p>';
+      return;
+    }
 
-    // Subscribe to collection updates
-    room.collection(collectionName).subscribe(records => {
-      recordsContainer.innerHTML = '';
+    // Render each published collection
+    models.forEach(model => {
+      const container = document.createElement('div');
+      container.className = 'collection';
       
-      if (records.length === 0) {
-        recordsContainer.innerHTML = '<p>No records found</p>';
-        return;
-      }
+      const title = document.createElement('h2');
+      title.textContent = model.name;
+      container.appendChild(title);
 
-      records.forEach(record => {
-        const recordDiv = document.createElement('div');
-        recordDiv.className = 'record';
+      const recordsContainer = document.createElement('div');
+      recordsContainer.id = `${model.name}-records`;
+      recordsContainer.className = 'records-container';
+
+      // Subscribe to collection records
+      room.collection(model.name).subscribe(records => {
+        recordsContainer.innerHTML = '';
         
-        // Display fields based on schema
-        Object.keys(schema[collectionName].fields).forEach(field => {
-          const value = record[field];
-          if (value !== undefined) {
-            recordDiv.innerHTML += `<div><strong>${field}:</strong> ${JSON.stringify(value)}</div>`;
-          }
+        if (records.length === 0) {
+          recordsContainer.innerHTML = '<p>No records found</p>';
+          return;
+        }
+
+        records.forEach(record => {
+          const recordDiv = document.createElement('div');
+          recordDiv.className = 'record';
+          
+          // Display fields based on schema
+          Object.keys(model.fields).forEach(field => {
+            const value = record[field];
+            if (value !== undefined) {
+              recordDiv.innerHTML += `<div><strong>${field}:</strong> ${JSON.stringify(value)}</div>`;
+            }
+          });
+          
+          recordsContainer.appendChild(recordDiv);
         });
-        
-        recordsContainer.appendChild(recordDiv);
       });
+
+      container.appendChild(recordsContainer);
+      collectionsContainer.appendChild(container);
     });
-
-    container.appendChild(recordsContainer);
-    return container;
-  }
-
-  // Render each published collection
-  Object.keys(publishedModels).forEach(collectionName => {
-    previewContainer.appendChild(renderCollection(collectionName, publishedModels));
   });
-
-  // If no published models exist, show a message
-  if (Object.keys(publishedModels).length === 0) {
-    previewContainer.innerHTML += '<p>No published models available for preview.</p>';
-  }
 
   // Create and show the modal
   const modal = createModal('Client Preview', previewContainer);
