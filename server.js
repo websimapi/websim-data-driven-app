@@ -10,7 +10,8 @@ const schema = {
       fields: { type: 'json', required: true },
       relationships: { type: 'json', required: false },
       timestamps: { type: 'boolean', required: false, default: true },
-      softDelete: { type: 'boolean', required: false, default: false }
+      softDelete: { type: 'boolean', required: false, default: false },
+      published: { type: 'boolean', required: false, default: false }
     }
   }
 };
@@ -18,6 +19,28 @@ const schema = {
 // Store for dynamic models and stats
 let dynamicModels = {};
 let modelStats = {};
+
+// Local storage key for draft models
+const DRAFT_MODELS_KEY = 'draft_models';
+
+// Load draft models from localStorage
+function loadDraftModels() {
+  const drafts = localStorage.getItem(DRAFT_MODELS_KEY);
+  return drafts ? JSON.parse(drafts) : {};
+}
+
+// Save draft models to localStorage
+function saveDraftModels(drafts) {
+  localStorage.setItem(DRAFT_MODELS_KEY, JSON.stringify(drafts));
+  // Broadcast draft changes to other admins
+  room.send({
+    type: 'draft_models_update',
+    data: drafts
+  });
+}
+
+// Initialize draft models
+let draftModels = loadDraftModels();
 
 // Toast notification system
 function showToast(message, type = 'info') {
@@ -50,55 +73,191 @@ function createModal(title, content) {
 
 // Schema management
 async function initializeSchemaSystem() {
-  const models = await room.collection('models')
-    .filter({ deleted: { $ne: true } }) // Only get non-deleted models
-    .getList();
-  
+  const publishedModels = await room.collection('models').filter({ published: true }).getList();
   dynamicModels = {};
   modelStats = {};
   
-  for (const model of models) {
+  // Combine published models and draft models
+  for (const model of publishedModels) {
     dynamicModels[model.name] = {
-      fields: model.fields,
-      relationships: model.relationships || {},
-      timestamps: model.timestamps !== false,
-      softDelete: model.softDelete || false
+      ...model,
+      published: true
     };
-    
-    // Calculate stats
-    const records = await room.collection(model.name)
-      .filter({ deleted: { $ne: true } }) // Only get non-deleted records
-      .getList();
-    
-    modelStats[model.name] = {
-      recordCount: records.length,
-      lastUpdated: records.length ? new Date(Math.max(...records.map(r => new Date(r.created_at)))) : null
-    };
+  }
+
+  // Add draft models
+  Object.entries(draftModels).forEach(([name, model]) => {
+    if (!dynamicModels[name]) {
+      dynamicModels[name] = {
+        ...model,
+        published: false
+      };
+    }
+  });
+  
+  // Calculate stats for all models
+  for (const [name, model] of Object.entries(dynamicModels)) {
+    if (model.published) {
+      const records = await room.collection(name).getList();
+      modelStats[name] = {
+        recordCount: records.length,
+        lastUpdated: records.length ? new Date(Math.max(...records.map(r => new Date(r.created_at)))) : null
+      };
+    } else {
+      modelStats[name] = {
+        recordCount: 0,
+        lastUpdated: null
+      };
+    }
   }
   
   broadcastSchema();
 }
 
-// Broadcast schema to clients
-function broadcastSchema() {
-  room.send({
-    type: 'schema',
-    data: dynamicModels
-  });
-}
-
-// Message handling
+// Message handling for real-time sync
 room.onmessage = (event) => {
-  const { type } = event.data;
-  if (type === 'getSchema') {
-    room.send({
-      type: 'schema',
-      data: dynamicModels
-    });
+  const { type, data } = event.data;
+  
+  switch (type) {
+    case 'getSchema':
+      room.send({
+        type: 'schema',
+        data: dynamicModels
+      });
+      break;
+    
+    case 'draft_models_update':
+      // Only update if the data is different from our current drafts
+      if (JSON.stringify(data) !== JSON.stringify(draftModels)) {
+        draftModels = data;
+        localStorage.setItem(DRAFT_MODELS_KEY, JSON.stringify(draftModels));
+        initializeSchemaSystem();
+      }
+      break;
   }
 };
 
-// UI Components
+// Modified model creation/update functions
+async function saveModel(modelData, existingModel = null) {
+  const isPublished = modelData.published || false;
+  
+  try {
+    if (isPublished) {
+      // Save to database if published
+      if (existingModel?.id) {
+        await room.collection('models').update(existingModel.id, modelData);
+      } else {
+        await room.collection('models').create(modelData);
+      }
+    } else {
+      // Save to draft models
+      draftModels[modelData.name] = modelData;
+      saveDraftModels(draftModels);
+    }
+    
+    await initializeSchemaSystem();
+    showToast(`Model ${existingModel ? 'updated' : 'created'} successfully`, 'success');
+    return true;
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'error');
+    return false;
+  }
+}
+
+// Modified model deletion
+async function deleteModel(modelName) {
+  try {
+    const model = dynamicModels[modelName];
+    
+    if (model.published) {
+      // Delete from database if published
+      const models = await room.collection('models').filter({ name: modelName }).getList();
+      if (models.length) {
+        await room.collection('models').delete(models[0].id);
+      }
+    } else {
+      // Delete from draft models
+      delete draftModels[modelName];
+      saveDraftModels(draftModels);
+    }
+    
+    await initializeSchemaSystem();
+    showToast('Model deleted successfully', 'success');
+    return true;
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'error');
+    return false;
+  }
+}
+
+// Modified model editor to include publish toggle
+function createModelEditor(existingModel = null) {
+  const container = document.createElement('div');
+  container.className = 'model-editor';
+  
+  const form = document.createElement('form');
+  form.innerHTML = `
+    <div class="form-group">
+      <label>Model Name</label>
+      <input name="name" required value="${existingModel?.name || ''}">
+    </div>
+    <div class="form-group">
+      <label>Description</label>
+      <textarea name="description" required>${existingModel?.description || ''}</textarea>
+    </div>
+    <div class="form-group">
+      <label>Options</label>
+      <div class="checkbox-group">
+        <label>
+          <input type="checkbox" name="timestamps" ${existingModel?.timestamps !== false ? 'checked' : ''}>
+          Enable Timestamps
+        </label>
+        <label>
+          <input type="checkbox" name="softDelete" ${existingModel?.softDelete ? 'checked' : ''}>
+          Enable Soft Delete
+        </label>
+        <label>
+          <input type="checkbox" name="published" ${existingModel?.published ? 'checked' : ''}>
+          Publish Model
+        </label>
+      </div>
+    </div>
+  `;
+  
+  const fieldEditor = createFieldEditor(existingModel?.fields);
+  const relationshipEditor = createRelationshipEditor(existingModel?.relationships);
+  
+  form.appendChild(fieldEditor);
+  form.appendChild(relationshipEditor);
+  
+  const submitBtn = document.createElement('button');
+  submitBtn.textContent = existingModel ? 'Update Model' : 'Create Model';
+  submitBtn.type = 'submit';
+  form.appendChild(submitBtn);
+  
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    
+    const modelData = {
+      name: formData.get('name'),
+      description: formData.get('description'),
+      fields: fieldEditor.getFields(),
+      relationships: relationshipEditor.getRelationships(),
+      timestamps: formData.get('timestamps') === 'on',
+      softDelete: formData.get('softDelete') === 'on',
+      published: formData.get('published') === 'on'
+    };
+    
+    if (await saveModel(modelData, existingModel)) {
+      form.closest('.modal')?.remove();
+    }
+  };
+  
+  container.appendChild(form);
+  return container;
+}
+
 function createFieldEditor(existingFields = {}) {
   const container = document.createElement('div');
   container.className = 'field-editor';
@@ -238,75 +397,83 @@ function createRelationshipEditor(existingRelationships = {}) {
   return container;
 }
 
-function createModelEditor(existingModel = null) {
-  const container = document.createElement('div');
-  container.className = 'model-editor';
-  
-  const form = document.createElement('form');
-  form.innerHTML = `
-    <div class="form-group">
-      <label>Model Name</label>
-      <input name="name" required value="${existingModel?.name || ''}">
+// Modified model list rendering to show draft/published status
+function renderModels(container) {
+  container.innerHTML = `
+    <div class="action-bar">
+      <h1>Data Models</h1>
+      <button id="newModelBtn">+ New Model</button>
     </div>
-    <div class="form-group">
-      <label>Description</label>
-      <textarea name="description" required>${existingModel?.description || ''}</textarea>
-    </div>
-    <div class="form-group">
-      <label>Options</label>
-      <div class="checkbox-group">
-        <label>
-          <input type="checkbox" name="timestamps" ${existingModel?.timestamps !== false ? 'checked' : ''}>
-          Enable Timestamps
-        </label>
-        <label>
-          <input type="checkbox" name="softDelete" ${existingModel?.softDelete ? 'checked' : ''}>
-          Enable Soft Delete
-        </label>
-      </div>
+    <div class="model-list">
+      ${Object.entries(dynamicModels).map(([name, model]) => `
+        <div class="model-card ${model.published ? 'published' : 'draft'}" data-model="${name}">
+          <div class="model-status">${model.published ? 'Published' : 'Draft'}</div>
+          <h3>${name}</h3>
+          <p>${model.description || ''}</p>
+          <div class="model-stats">
+            <small>${Object.keys(model.fields).length} fields</small> ·
+            <small>${modelStats[name]?.recordCount || 0} records</small>
+          </div>
+          <div class="actions">
+            <button class="edit-btn">Edit</button>
+            <button class="delete-btn danger">Delete</button>
+          </div>
+        </div>
+      `).join('')}
     </div>
   `;
-  
-  const fieldEditor = createFieldEditor(existingModel?.fields);
-  const relationshipEditor = createRelationshipEditor(existingModel?.relationships);
-  
-  form.appendChild(fieldEditor);
-  form.appendChild(relationshipEditor);
-  
-  const submitBtn = document.createElement('button');
-  submitBtn.textContent = existingModel ? 'Update Model' : 'Create Model';
-  submitBtn.type = 'submit';
-  form.appendChild(submitBtn);
-  
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const formData = new FormData(e.target);
+
+  // Add event listeners using delegation
+  const modelList = container.querySelector('.model-list');
+  modelList.addEventListener('click', async (e) => {
+    const modelCard = e.target.closest('.model-card');
+    if (!modelCard) return;
     
-    const modelData = {
-      name: formData.get('name'),
-      description: formData.get('description'),
-      fields: fieldEditor.getFields(),
-      relationships: relationshipEditor.getRelationships(),
-      timestamps: formData.get('timestamps') === 'on',
-      softDelete: formData.get('softDelete') === 'on'
-    };
+    const modelName = modelCard.dataset.model;
     
-    try {
-      if (existingModel) {
-        await room.collection('models').update(existingModel.id, modelData);
-      } else {
-        await room.collection('models').create(modelData);
+    if (e.target.classList.contains('edit-btn')) {
+      const model = await room.collection('models').filter({ name: modelName }).getList();
+      if (model.length) {
+        document.body.appendChild(createModal('Edit Model', createModelEditor(model[0])));
       }
-      await initializeSchemaSystem();
-      showToast(`Model ${existingModel ? 'updated' : 'created'} successfully`, 'success');
-      form.closest('.modal')?.remove();
-    } catch (err) {
-      showToast(`Error: ${err.message}`, 'error');
+    } else if (e.target.classList.contains('delete-btn')) {
+      if (confirm(`Are you sure you want to delete the model "${modelName}"?`)) {
+        try {
+          // Find the model document first
+          const models = await room.collection('models').filter({ name: modelName }).getList();
+          if (models.length) {
+            // Delete the model document
+            await room.collection('models').delete(models[0].id);
+            
+            // Remove from dynamic models
+            delete dynamicModels[modelName];
+            delete modelStats[modelName];
+            
+            // Reinitialize schema system
+            await initializeSchemaSystem();
+            
+            // Show success message
+            showToast('Model deleted successfully', 'success');
+            
+            // Re-render the models view
+            const content = document.querySelector('.main-content');
+            if (content) {
+              renderModels(content);
+            }
+          } else {
+            showToast('Model not found', 'error');
+          }
+        } catch (err) {
+          showToast(`Error: ${err.message}`, 'error');
+        }
+      }
     }
-  };
-  
-  container.appendChild(form);
-  return container;
+  });
+
+  // Add event listener for new model button
+  container.querySelector('#newModelBtn').addEventListener('click', () => {
+    document.body.appendChild(createModal('Create Model', createModelEditor()));
+  });
 }
 
 // Enhanced Admin UI
@@ -394,97 +561,6 @@ function renderDashboard(container) {
         `).join('')}
     </div>
   `;
-}
-
-function renderModels(container) {
-  container.innerHTML = `
-    <div class="action-bar">
-      <h1>Data Models</h1>
-      <button id="newModelBtn">+ New Model</button>
-    </div>
-    <div class="model-list">
-      ${Object.entries(dynamicModels)
-        .filter(([name, model]) => !model.deleted) // Filter out deleted models
-        .map(([name, model]) => `
-          <div class="model-card" data-model="${name}">
-            <h3>${name}</h3>
-            <p>${model.description || ''}</p>
-            <div class="model-stats">
-              <small>${Object.keys(model.fields).length} fields</small> ·
-              <small>${modelStats[name]?.recordCount || 0} records</small>
-            </div>
-            <div class="actions">
-              <button class="edit-btn">Edit</button>
-              <button class="delete-btn danger">Delete</button>
-            </div>
-          </div>
-        `).join('')}
-    </div>
-  `;
-
-  // Add event listeners using delegation
-  const modelList = container.querySelector('.model-list');
-  modelList.addEventListener('click', async (e) => {
-    const modelCard = e.target.closest('.model-card');
-    if (!modelCard) return;
-    
-    const modelName = modelCard.dataset.model;
-    
-    if (e.target.classList.contains('edit-btn')) {
-      const models = await room.collection('models').filter({ 
-        name: modelName,
-        deleted: { $ne: true } // Only get non-deleted models
-      }).getList();
-      if (models.length) {
-        document.body.appendChild(createModal('Edit Model', createModelEditor(models[0])));
-      }
-    } else if (e.target.classList.contains('delete-btn')) {
-      if (confirm(`Are you sure you want to delete the model "${modelName}"?`)) {
-        try {
-          // Find the model document first
-          const models = await room.collection('models').filter({ 
-            name: modelName,
-            deleted: { $ne: true } // Only get non-deleted models
-          }).getList();
-          if (models.length) {
-            // Create a blank record to indicate deletion
-            const blankModel = {
-              name: modelName,
-              description: '',
-              fields: {},
-              relationships: {},
-              timestamps: false,
-              softDelete: false,
-              deleted: true,
-              deleted_at: new Date().toISOString(),
-              original_id: models[0].id
-            };
-
-            // Create the blank record
-            await room.collection('models').create(blankModel);
-            
-            // Reinitialize schema system
-            await initializeSchemaSystem();
-            
-            // Show success message
-            showToast('Model marked as deleted successfully', 'success');
-            
-            // Re-render the models view
-            renderModels(container);
-          } else {
-            showToast('Model not found', 'error');
-          }
-        } catch (err) {
-          showToast(`Error: ${err.message}`, 'error');
-        }
-      }
-    }
-  });
-
-  // Add event listener for new model button
-  container.querySelector('#newModelBtn').addEventListener('click', () => {
-    document.body.appendChild(createModal('Create Model', createModelEditor()));
-  });
 }
 
 function renderRecords(container) {
@@ -685,29 +761,8 @@ async function editRecord(modelName, recordId) {
 async function deleteRecord(modelName, recordId) {
   if (confirm(`Are you sure you want to delete this record?`)) {
     try {
-      // First get the existing record
-      const record = await room.collection(modelName).get(recordId);
-      if (!record) {
-        throw new Error('Record not found');
-      }
-
-      // Create a new blank record with the same name to indicate deletion
-      const blankRecord = {
-        name: record.name, // Preserve the name
-        description: '', // Blank out description
-        fields: {}, // Empty fields
-        relationships: {}, // Empty relationships
-        timestamps: false,
-        softDelete: false,
-        deleted: true, // Add a deleted flag
-        deleted_at: new Date().toISOString(), // Add deletion timestamp
-        original_id: recordId // Reference to original record
-      };
-
-      // Create the blank record
-      await room.collection(modelName).create(blankRecord);
-
-      showToast('Record marked as deleted successfully', 'success');
+      await room.collection(modelName).delete(recordId);
+      showToast('Record deleted successfully', 'success');
     } catch (err) {
       showToast(`Error: ${err.message}`, 'error');
     }
