@@ -212,6 +212,30 @@ button[type="submit"]:hover {
   font-size: 0.8em;
 }
 
+.model-card .model-meta {
+  margin-top: 10px;
+  font-size: 0.9em;
+  color: #666;
+}
+
+.model-card .record-access {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 0.8em;
+  margin-left: 10px;
+}
+
+.model-card .record-access.open {
+  background: #d4edda;
+  color: #155724;
+}
+
+.model-card .record-access.closed {
+  background: #f8d7da;
+  color: #721c24;
+}
+
 .publish-btn {
   background: #28a745;
   color: white;
@@ -500,4 +524,14 @@ button[type="submit"]:hover {
 .badge.optional {
   background: #e5e7eb;
   color: #374151;
+}
+
+/* Add styles for read-only message */
+.read-only-message {
+  padding: 10px;
+  background: #f8f9fa;
+  border-left: 4px solid #6c757d;
+  color: #6c757d;
+  margin: 10px 0;
+  font-style: italic;
 }

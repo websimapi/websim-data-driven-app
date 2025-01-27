@@ -11,7 +11,8 @@ const schema = {
       relationships: { type: 'json', required: false },
       timestamps: { type: 'boolean', required: false, default: true },
       softDelete: { type: 'boolean', required: false, default: false },
-      published: { type: 'boolean', required: false, default: false }
+      published: { type: 'boolean', required: false, default: false },
+      allowClientRecords: { type: 'boolean', required: false, default: false }
     }
   }
 };
@@ -256,6 +257,10 @@ function createModelEditor(existingModel = null) {
           <input type="checkbox" name="published" ${existingModel?.published ? 'checked' : ''}>
           Publish Model
         </label>
+        <label>
+          <input type="checkbox" name="allowClientRecords" ${existingModel?.allowClientRecords ? 'checked' : ''}>
+          Allow Client Record Creation
+        </label>
       </div>
     </div>
   `;
@@ -282,7 +287,8 @@ function createModelEditor(existingModel = null) {
       relationships: relationshipEditor.getRelationships(),
       timestamps: formData.get('timestamps') === 'on',
       softDelete: formData.get('softDelete') === 'on',
-      published: formData.get('published') === 'on'
+      published: formData.get('published') === 'on',
+      allowClientRecords: formData.get('allowClientRecords') === 'on'
     };
     
     if (await saveModel(modelData, existingModel)) {

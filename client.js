@@ -28,6 +28,11 @@ async function initializeSchema() {
 }
 
 function createRecordForm(collectionName, model) {
+  // Only create form if client record creation is allowed
+  if (!model.allowClientRecords) {
+    return document.createElement('div'); // Return empty div if not allowed
+  }
+
   const form = document.createElement('form');
   form.className = 'record-form';
   
@@ -85,8 +90,15 @@ function renderCollection(collectionName, schema) {
   title.textContent = collectionName;
   container.appendChild(title);
 
-  // Add record creation form
-  container.appendChild(createRecordForm(collectionName, schema[collectionName]));
+  // Only add record creation form if allowed by model settings
+  if (schema[collectionName].allowClientRecords) {
+    container.appendChild(createRecordForm(collectionName, schema[collectionName]));
+  } else {
+    const message = document.createElement('p');
+    message.className = 'read-only-message';
+    message.textContent = 'This collection is read-only';
+    container.appendChild(message);
+  }
 
   const recordsContainer = document.createElement('div');
   recordsContainer.id = `${collectionName}-records`;
